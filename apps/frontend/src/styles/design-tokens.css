@@ -1,0 +1,111 @@
+/*
+ * Design tokens: the single source of colours, sizes and fonts.
+ * Components read these variables; they never hardcode new values.
+ */
+:root {
+  /* ---- Fonts ---- */
+  --font-display: 'Unbounded', system-ui, sans-serif; /* titles & big numbers only */
+  --font-body: 'Inter Variable', 'Inter', system-ui, sans-serif;
+  --font-mono: 'JetBrains Mono Variable', 'JetBrains Mono', ui-monospace, monospace;
+
+  --text-page-title: 38px;
+  --text-section-title: 17px;
+  --text-stat: 34px;
+  --text-body: 14px;
+  --text-secondary: 13px;
+  --text-small: 12px;
+  --text-password: 13px;
+
+  /* ---- Surfaces ---- */
+  --color-shell: #0e0e10;
+  --color-panel: #f4f4f6;
+  --color-card: #ffffff;
+  --color-divider: #f0f0f3;
+
+  /* ---- Text ---- */
+  --color-text: #111113;
+  --color-text-muted: #6b6b75; /* AA: ~4.8:1 on panel, ~5.3:1 on card */
+  --color-text-disabled: #a3a3ad; /* disabled & decorative only, never body text */
+  --color-text-on-dark: #ffffff;
+  --color-nav-inactive: #c9c9d1;
+
+  /* ---- Meaning (pastel bg / same-hue dark text) ---- */
+  --color-blue-bg: #dcebfb;
+  --color-blue-text: #1e3a8a;
+  --color-purple-bg: #e9e2fd;
+  --color-purple-text: #4c1d95;
+  --color-green-bg: #dcf5e5;
+  --color-green-text: #14532d;
+  --color-amber-bg: #fdefd3;
+  --color-amber-text: #7c2d12;
+  --color-danger: #b91c1c; /* destructive actions only */
+  --color-danger-border: #f3b4b4;
+
+  /* ---- Actions ---- */
+  --color-primary: #111113;
+  --color-primary-text: #ffffff;
+  --color-icon-button-bg: #f4f4f6;
+  --focus-ring: 2px solid #111113;
+  --focus-ring-on-dark: 2px solid #ffffff;
+  --focus-ring-offset: 2px;
+
+  /* ---- Radius ---- */
+  --radius-pill: 999px;
+  --radius-card: 22px;
+  --radius-panel: 28px;
+  --radius-icon-button: 10px;
+
+  /* ---- Sizes & spacing (8px grid) ---- */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 24px;
+  --space-6: 32px;
+  --space-7: 48px;
+
+  --sidebar-width: 240px;
+  --icon-button-size: 32px;
+  --icon-size: 16px;
+  --control-height: 40px;
+  --table-row-height: 52px;
+  --stat-card-width: 132px;
+  --empty-state-border: 1.5px dashed var(--color-divider);
+
+  --avatar-size: 36px;
+  --avatar-size-large: 96px;
+  --dialog-width: 480px;
+  --dialog-width-wide: 640px;
+  --popover-max-height: 280px;
+  --border-input-focus: 1.5px solid var(--color-text);
+  --focus-ring-input: 2px solid var(--color-text);
+  --disabled-opacity: 0.4;
+
+  /* ---- Brand: Xpro logo + product pill, shared with the Tasks app.
+     Neutral on purpose: red stays reserved for danger (revoke, offboard). ---- */
+  --brand-logo-height: 24px;
+
+  /* ---- Auth background: pastel glows on the dark shell ---- */
+  --auth-glow-purple: rgb(233 226 253 / 22%); /* --color-purple-bg */
+  --auth-glow-blue: rgb(220 235 251 / 16%); /* --color-blue-bg */
+  --auth-glow-green: rgb(220 245 229 / 8%); /* --color-green-bg */
+
+  /* ---- Overlays ---- */
+  --color-overlay: rgb(14 14 16 / 48%);
+  --color-popover-shadow: 0 12px 32px rgb(14 14 16 / 14%); /* floating layers only, never cards */
+  /* Dropdowns are the topmost layer: they open from inside dialogs and must cover them. */
+  --z-dialog: 50;
+  --z-toast: 60;
+  --z-popover: 70;
+
+  /* ---- Motion (never on secrets) ---- */
+  --transition-fast: 120ms ease;
+}
+
+/* Phones: a smaller title scale so long Ukrainian titles fit the width. */
+@media (max-width: 768px) {
+  :root {
+    --text-page-title: 30px;
+    --text-section-title: 16px;
+  }
+}
