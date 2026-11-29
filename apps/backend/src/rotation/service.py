@@ -44,6 +44,7 @@ from src.rotation.schemas import (
     TaskExposure,
     TaskFilters,
 )
+from src.search import contains
 from src.sources.models import Source
 from src.users.models import AppUser
 from src.utils import utcnow
@@ -104,8 +105,9 @@ async def list_tasks(
     if filters.status:
         query = query.where(RotationTask.status == filters.status)
     if filters.q:
-        pattern = f"%{filters.q}%"
-        query = query.where(or_(Credential.login.ilike(pattern), Source.name.ilike(pattern)))
+        query = query.where(
+            or_(contains(Credential.login, filters.q), contains(Source.name, filters.q))
+        )
     total = await session.scalar(select(func.count()).select_from(query.subquery())) or 0
     items = await session.scalars(
         query.order_by(*_queue_order()).limit(page.limit).offset(page.offset)

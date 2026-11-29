@@ -14,3 +14,4 @@ class Client(UUIDPrimaryKeyMixin, TimestampMixin, SoftDeleteMixin, Base):
 
     # Filled by queries that ask for it (see clients.service); not a column.
     credential_count: Mapped[int] = query_expression()
+    source_count: Mapped[int] = query_expression()

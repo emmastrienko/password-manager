@@ -56,6 +56,16 @@ class ClientGrantee(CustomModel):
     granted_at: datetime
 
 
+class CredentialGrantee(CustomModel):
+    """Someone who can see a password: directly, through its client, or both."""
+
+    user: UserRef
+    # The earliest grant that gives access.
+    granted_at: datetime
+    direct: bool
+    via_client: ClientRef | None
+
+
 class MyCredentialFilters(CustomModel):
     q: Annotated[str, StringConstraints(strip_whitespace=True, max_length=100)] | None = None
     source_id: uuid.UUID | None = None

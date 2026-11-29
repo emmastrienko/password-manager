@@ -52,6 +52,14 @@ class UserRead(CustomModel):
         return self.photo_path is not None
 
 
+class UserListItem(UserRead):
+    """A row of the users list, with what the person can see (set by the service)."""
+
+    client_count: int = 0
+    source_count: int = 0
+    credential_count: int = 0
+
+
 class UserCreate(CustomModel):
     login: LoginStr
     full_name: FullNameStr
@@ -80,3 +88,6 @@ class UserFilters(CustomModel):
     q: Annotated[str, StringConstraints(strip_whitespace=True, max_length=100)] | None = None
     status: UserStatus | None = None
     role: UserRole | None = None
+    # People who can see a password of this client / source.
+    client_id: uuid.UUID | None = None
+    source_id: uuid.UUID | None = None

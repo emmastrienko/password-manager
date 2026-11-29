@@ -16,6 +16,7 @@ from src.clients.schemas import ClientCreate, ClientFilters, ClientUpdate
 from src.credentials import service as credentials_service
 from src.credentials.models import Credential
 from src.pagination import PaginationParams
+from src.search import contains
 from src.users.models import AppUser
 from src.utils import utcnow
 
@@ -113,21 +114,30 @@ async def delete_client(
 
 
 def _with_counts() -> Select[tuple[Client]]:
-    """Clients with the number of their non-deleted credentials."""
-    credential_count = (
-        select(func.count(Credential.id))
-        .where(Credential.client_id == Client.id, Credential.deleted_at.is_(None))
-        .correlate(Client)
-        .scalar_subquery()
+    """Clients with the number of their non-deleted credentials and of their sources."""
+
+    def count(what: ColumnElement[int]) -> ColumnElement[int]:
+        return (
+            select(what)
+            .where(Credential.client_id == Client.id, Credential.deleted_at.is_(None))
+            .correlate(Client)
+            .scalar_subquery()
+        )
+
+    return select(Client).options(
+        with_expression(Client.credential_count, count(func.count(Credential.id))),
+        with_expression(
+            Client.source_count, count(func.count(func.distinct(Credential.source_id)))
+        ),
     )
-    return select(Client).options(with_expression(Client.credential_count, credential_count))
 
 
 def _filters(filters: ClientFilters) -> list[ColumnElement[bool]]:
     conditions: list[ColumnElement[bool]] = [Client.deleted_at.is_(None)]
     if filters.q:
-        pattern = f"%{filters.q}%"
-        conditions.append(or_(Client.full_name.ilike(pattern), Client.phone.ilike(pattern)))
+        conditions.append(
+            or_(contains(Client.full_name, filters.q), contains(Client.phone, filters.q))
+        )
     return conditions
 
 

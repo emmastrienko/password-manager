@@ -57,7 +57,10 @@ class SourceUpdate(CustomModel):
 
 
 class SourceFilters(CustomModel):
+    # Matches the name or the address.
     q: Annotated[str, StringConstraints(strip_whitespace=True, max_length=100)] | None = None
+    # The source filter (select with search) on the sources page.
+    source_id: uuid.UUID | None = None
 
 
 class SourcePage(Page[SourceRead]):

@@ -3,7 +3,7 @@
 import uuid
 from collections.abc import Sequence
 
-from sqlalchemy import ColumnElement, Select, func, select
+from sqlalchemy import ColumnElement, Select, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import with_expression
 
@@ -13,6 +13,7 @@ from src.credentials import service as credentials_service
 from src.credentials.models import Credential
 from src.pagination import PaginationParams
 from src.passwords.schemas import PasswordPolicy
+from src.search import contains
 from src.sources.exceptions import LogoNotFound, SourceNameTaken, SourceNotFound
 from src.sources.models import Source
 from src.sources.schemas import SourceCreate, SourceFilters, SourceUpdate
@@ -166,7 +167,9 @@ def _with_counts() -> Select[tuple[Source]]:
 def _filters(filters: SourceFilters) -> list[ColumnElement[bool]]:
     conditions: list[ColumnElement[bool]] = [Source.deleted_at.is_(None)]
     if filters.q:
-        conditions.append(Source.name.ilike(f"%{filters.q}%"))
+        conditions.append(or_(contains(Source.name, filters.q), contains(Source.url, filters.q)))
+    if filters.source_id:
+        conditions.append(Source.id == filters.source_id)
     return conditions
 
 

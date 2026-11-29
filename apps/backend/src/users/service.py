@@ -1,19 +1,22 @@
 """User management use cases. Every public function is one transaction and commits."""
 
 import uuid
-from collections.abc import Sequence
 
-from sqlalchemy import Select, func, or_, select
+from sqlalchemy import Select, func, or_, select, union
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.concurrency import run_in_threadpool
 
 from src.access import service as access_service
+from src.access.models import ClientAccess
+from src.access.queries import effective_access
 from src.audit import service as audit_service
 from src.audit.constants import AuditAction, AuditEntity
 from src.auth import security
 from src.auth import service as auth_service
+from src.credentials.models import Credential
 from src.pagination import PaginationParams
 from src.passwords.generator import generate_temporary_password
+from src.search import contains
 from src.storage import service as storage_service
 from src.storage.constants import StorageFolder
 from src.storage.service import StoredFile
@@ -27,7 +30,7 @@ from src.users.exceptions import (
     UserOffboarded,
 )
 from src.users.models import AppUser
-from src.users.schemas import UserCreate, UserFilters, UserUpdate
+from src.users.schemas import UserCreate, UserFilters, UserListItem, UserUpdate
 from src.utils import utcnow
 
 # ---- Queries ----
@@ -35,13 +38,19 @@ from src.utils import utcnow
 
 async def list_users(
     session: AsyncSession, filters: UserFilters, page: PaginationParams
-) -> tuple[Sequence[AppUser], int]:
+) -> tuple[list[UserListItem], int]:
     query = _filtered(_not_deleted(), filters)
     total = await session.scalar(select(func.count()).select_from(query.subquery())) or 0
-    items = await session.scalars(
-        query.order_by(AppUser.full_name, AppUser.id).limit(page.limit).offset(page.offset)
-    )
-    return items.all(), total
+    items = (
+        await session.scalars(
+            query.order_by(AppUser.full_name, AppUser.id).limit(page.limit).offset(page.offset)
+        )
+    ).all()
+    counts = await _access_counts(session, [user.id for user in items])
+    return [
+        UserListItem.model_validate(user).model_copy(update=counts.get(user.id, {}))
+        for user in items
+    ], total
 
 
 async def get_user(session: AsyncSession, user_id: uuid.UUID) -> AppUser:
@@ -214,12 +223,37 @@ def _not_deleted() -> Select[tuple[AppUser]]:
 
 def _filtered(query: Select[tuple[AppUser]], filters: UserFilters) -> Select[tuple[AppUser]]:
     if filters.q:
-        pattern = f"%{filters.q}%"
         query = query.where(
             or_(
-                AppUser.full_name.ilike(pattern),
-                AppUser.login.ilike(pattern),
-                AppUser.phone.ilike(pattern),
+                contains(AppUser.full_name, filters.q),
+                contains(AppUser.login, filters.q),
+                contains(AppUser.phone, filters.q),
+            )
+        )
+    access = effective_access()
+    if filters.client_id is not None:
+        # Through the client grant itself (even with no passwords yet) or any of its passwords.
+        query = query.where(
+            or_(
+                AppUser.id.in_(
+                    select(ClientAccess.user_id).where(
+                        ClientAccess.client_id == filters.client_id,
+                        ClientAccess.revoked_at.is_(None),
+                    )
+                ),
+                AppUser.id.in_(
+                    select(access.c.user_id)
+                    .join(Credential, Credential.id == access.c.credential_id)
+                    .where(Credential.client_id == filters.client_id)
+                ),
+            )
+        )
+    if filters.source_id is not None:
+        query = query.where(
+            AppUser.id.in_(
+                select(access.c.user_id)
+                .join(Credential, Credential.id == access.c.credential_id)
+                .where(Credential.source_id == filters.source_id)
             )
         )
     if filters.status is not None:
@@ -227,6 +261,42 @@ def _filtered(query: Select[tuple[AppUser]], filters: UserFilters) -> Select[tup
     if filters.role is not None:
         query = query.where(AppUser.role == filters.role)
     return query
+
+
+async def _access_counts(
+    session: AsyncSession, user_ids: list[uuid.UUID]
+) -> dict[uuid.UUID, dict[str, int]]:
+    """Per user: the passwords they can see, their sources, and their clients (granted
+    clients plus the clients of the visible passwords)."""
+    if not user_ids:
+        return {}
+    access = effective_access()
+    counts: dict[uuid.UUID, dict[str, int]] = {}
+    for user_id, credentials, sources in await session.execute(
+        select(
+            access.c.user_id,
+            func.count(func.distinct(access.c.credential_id)),
+            func.count(func.distinct(Credential.source_id)),
+        )
+        .join(Credential, Credential.id == access.c.credential_id)
+        .where(access.c.user_id.in_(user_ids))
+        .group_by(access.c.user_id)
+    ):
+        counts[user_id] = {"credential_count": credentials, "source_count": sources}
+
+    clients = union(
+        select(ClientAccess.user_id, ClientAccess.client_id).where(
+            ClientAccess.user_id.in_(user_ids), ClientAccess.revoked_at.is_(None)
+        ),
+        select(access.c.user_id, Credential.client_id)
+        .join(Credential, Credential.id == access.c.credential_id)
+        .where(access.c.user_id.in_(user_ids), Credential.client_id.is_not(None)),
+    ).subquery()
+    for user_id, client_count in await session.execute(
+        select(clients.c.user_id, func.count()).group_by(clients.c.user_id)
+    ):
+        counts.setdefault(user_id, {})["client_count"] = client_count
+    return counts
 
 
 async def _ensure_login_free(

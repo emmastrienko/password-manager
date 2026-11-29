@@ -24,6 +24,7 @@ from src.credentials.schemas import (
     CredentialSearch,
     CredentialSecrets,
     CredentialUpdate,
+    SourceCredentialPage,
 )
 from src.database import get_session
 from src.dependencies import client_ip
@@ -56,18 +57,25 @@ async def search_credentials(
 
 @router.get(
     "/sources/{source_id}/credentials",
-    response_model=Page[CredentialRead],
-    summary="Passwords of a source, without secrets (admin)",
+    response_model=SourceCredentialPage,
+    summary="Passwords of a source with who can see them, without secrets (admin)",
 )
 async def list_credentials(
     filters: CredentialFilters = Depends(),
     page: PaginationParams = Depends(pagination_params),
     source: Source = Depends(valid_source_id),
     db: AsyncSession = Depends(get_session),
-) -> Page[CredentialRead]:
-    items, total = await service.list_for_source(db, source, filters, page)
-    return Page[CredentialRead].model_validate(
-        {"items": items, "total": total, "limit": page.limit, "offset": page.offset}
+) -> SourceCredentialPage:
+    items, total, user_total, users = await service.list_for_source(db, source, filters, page)
+    return SourceCredentialPage.model_validate(
+        {
+            "items": items,
+            "total": total,
+            "user_total": user_total,
+            "users": users,
+            "limit": page.limit,
+            "offset": page.offset,
+        }
     )
 
 

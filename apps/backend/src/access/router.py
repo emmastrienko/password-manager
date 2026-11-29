@@ -8,6 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from src.access import service
 from src.access.schemas import (
     AccessGrant,
+    CredentialGrantee,
     GrantResult,
     MyCredentialFilters,
     MyCredentialPage,
@@ -15,6 +16,8 @@ from src.access.schemas import (
     UserAccess,
 )
 from src.auth.dependencies import get_active_user, require_admin
+from src.credentials.dependencies import valid_credential_id
+from src.credentials.models import Credential
 from src.database import get_session
 from src.dependencies import client_ip
 from src.pagination import PaginationParams, pagination_params
@@ -52,6 +55,19 @@ async def my_credentials(
             "offset": page.offset,
         }
     )
+
+
+@router.get(
+    "/credentials/{credential_id}/access",
+    response_model=list[CredentialGrantee],
+    # Admin check first, so non-admins cannot probe which IDs exist.
+    dependencies=[Depends(require_admin)],
+    summary="Who can see a password, and how (admin)",
+)
+async def credential_access(
+    credential: Credential = Depends(valid_credential_id), db: AsyncSession = Depends(get_session)
+) -> list[CredentialGrantee]:
+    return await service.credential_grantees(db, credential)
 
 
 @admin_router.get("", response_model=UserAccess, summary="What a user can see and why (admin)")

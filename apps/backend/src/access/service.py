@@ -17,6 +17,7 @@ from src.access.schemas import (
     AccessibleCredential,
     ClientGrant,
     ClientGrantee,
+    CredentialGrantee,
     GrantResult,
     MyCredentialFilters,
     RevokeResult,
@@ -163,6 +164,48 @@ async def client_grantees(session: AsyncSession, client: Client) -> list[ClientG
         ClientGrantee(user=UserRef.model_validate(user), granted_at=granted_at)
         for granted_at, user in rows
     ]
+
+
+async def credential_grantees(
+    session: AsyncSession, credential: Credential
+) -> list[CredentialGrantee]:
+    """Everyone who can see the password (ТЗ 4.4), with how and since when."""
+    direct = await session.execute(
+        select(CredentialAccess.granted_at, AppUser)
+        .join(AppUser, AppUser.id == CredentialAccess.user_id)
+        .where(
+            CredentialAccess.credential_id == credential.id,
+            CredentialAccess.revoked_at.is_(None),
+            AppUser.deleted_at.is_(None),
+        )
+    )
+    found: dict[uuid.UUID, CredentialGrantee] = {
+        user.id: CredentialGrantee(
+            user=UserRef.model_validate(user), granted_at=granted_at, direct=True, via_client=None
+        )
+        for granted_at, user in direct
+    }
+    if credential.client is not None:
+        client = ClientRef.model_validate(credential.client)
+        for grantee in await client_grantees(session, credential.client):
+            known = found.get(grantee.user.id)
+            if known is None:
+                found[grantee.user.id] = CredentialGrantee(
+                    user=grantee.user,
+                    granted_at=grantee.granted_at,
+                    direct=False,
+                    via_client=client,
+                )
+            else:
+                known.via_client = client
+                known.granted_at = min(known.granted_at, grantee.granted_at)
+    # The database orders names by its collation, like every other list.
+    order = await session.scalars(
+        select(AppUser.id)
+        .where(AppUser.id.in_(found))
+        .order_by(func.lower(AppUser.full_name), AppUser.id)
+    )
+    return [found[user_id] for user_id in order]
 
 
 # ---- Commands ----

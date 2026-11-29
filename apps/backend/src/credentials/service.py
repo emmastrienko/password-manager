@@ -8,6 +8,7 @@ from sqlalchemy import ColumnElement, Select, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm.exc import StaleDataError
 
+from src.access.queries import accessible_credential_ids, effective_access
 from src.audit import service as audit_service
 from src.audit.constants import AuditAction, AuditEntity
 from src.clients.exceptions import ClientNotFound
@@ -33,10 +34,12 @@ from src.credentials.schemas import (
     CredentialSearch,
     CredentialSecrets,
     CredentialUpdate,
+    SourceCredentialRead,
 )
 from src.crypto import service as crypto
 from src.pagination import PaginationParams
 from src.rotation import tasks as rotation_tasks
+from src.search import contains
 from src.sources.models import Source
 from src.users.models import AppUser
 from src.utils import utcnow
@@ -46,11 +49,60 @@ from src.utils import utcnow
 
 async def list_for_source(
     session: AsyncSession, source: Source, filters: CredentialFilters, page: PaginationParams
-) -> tuple[Sequence[Credential], int]:
-    conditions = [Credential.deleted_at.is_(None), Credential.source_id == source.id]
+) -> tuple[list[SourceCredentialRead], int, int, Sequence[AppUser]]:
+    """One page of the source's passwords with how many people see each, the number of
+    people who see any of the filtered passwords, and the options for the user filter."""
+    in_source = [Credential.deleted_at.is_(None), Credential.source_id == source.id]
+    conditions = list(in_source)
     if filters.q:
-        conditions.append(Credential.login.ilike(f"%{filters.q}%"))
-    return await list_page(session, conditions, page)
+        conditions.append(
+            or_(
+                contains(Credential.login, filters.q),
+                Credential.client_id.in_(
+                    select(Client.id).where(contains(Client.full_name, filters.q))
+                ),
+            )
+        )
+    if filters.user_id:
+        conditions.append(accessible_credential_ids(filters.user_id))
+    items, total = await list_page(session, conditions, page)
+
+    access = effective_access()
+    user_total = (
+        await session.scalar(
+            select(func.count(func.distinct(access.c.user_id))).where(
+                access.c.credential_id.in_(select(Credential.id).where(*conditions))
+            )
+        )
+        or 0
+    )
+    counts: dict[uuid.UUID, int] = {
+        credential_id: count
+        for credential_id, count in await session.execute(
+            select(access.c.credential_id, func.count(func.distinct(access.c.user_id)))
+            .where(access.c.credential_id.in_([item.id for item in items]))
+            .group_by(access.c.credential_id)
+        )
+    }
+    users = await session.scalars(
+        select(AppUser)
+        .where(
+            AppUser.deleted_at.is_(None),
+            AppUser.id.in_(
+                select(access.c.user_id).where(
+                    access.c.credential_id.in_(select(Credential.id).where(*in_source))
+                )
+            ),
+        )
+        .order_by(func.lower(AppUser.full_name), AppUser.id)
+    )
+    reads = [
+        SourceCredentialRead.model_validate(item).model_copy(
+            update={"user_count": counts.get(item.id, 0)}
+        )
+        for item in items
+    ]
+    return reads, total, user_total, users.all()
 
 
 async def search_credentials(
@@ -78,11 +130,10 @@ async def get_credential(session: AsyncSession, credential_id: uuid.UUID) -> Cre
 def search_conditions(filters: CredentialSearch) -> list[ColumnElement[bool]]:
     conditions: list[ColumnElement[bool]] = [Credential.deleted_at.is_(None)]
     if filters.q:
-        pattern = f"%{filters.q}%"
         conditions.append(
             or_(
-                Credential.login.ilike(pattern),
-                Credential.source_id.in_(select(Source.id).where(Source.name.ilike(pattern))),
+                contains(Credential.login, filters.q),
+                Credential.source_id.in_(select(Source.id).where(contains(Source.name, filters.q))),
             )
         )
     if filters.source_id:

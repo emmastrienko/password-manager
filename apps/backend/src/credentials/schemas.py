@@ -6,8 +6,10 @@ from pydantic import Field, StringConstraints, computed_field
 
 from src.clients.schemas import ClientRef
 from src.credentials.constants import MAX_COMMENT_LENGTH, MAX_SECRET_LENGTH, CredentialStatus
+from src.pagination import Page
 from src.schemas import CustomModel
 from src.sources.schemas import SourceRef
+from src.users.schemas import UserRef
 
 CredentialLoginStr = Annotated[
     str, StringConstraints(strip_whitespace=True, min_length=1, max_length=255)
@@ -68,9 +70,22 @@ SearchStr = Annotated[str, StringConstraints(strip_whitespace=True, max_length=1
 
 
 class CredentialFilters(CustomModel):
-    """Search by login within one source."""
+    """Within one source: by login or client name, optionally only one user's passwords."""
 
     q: SearchStr | None = None
+    user_id: uuid.UUID | None = None
+
+
+class SourceCredentialRead(CredentialRead):
+    # People who can see the password, directly or through its client (set by the service).
+    user_count: int = 0
+
+
+class SourceCredentialPage(Page[SourceCredentialRead]):
+    # Dashboard counter: people with access to any password on this filtered page set.
+    user_total: int
+    # Options for the user filter: everyone with access to a password of the source.
+    users: list[UserRef]
 
 
 class CredentialSearch(CustomModel):

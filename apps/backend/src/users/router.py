@@ -17,6 +17,7 @@ from src.users.schemas import (
     UserCreate,
     UserCreated,
     UserFilters,
+    UserListItem,
     UserRead,
     UserUpdate,
 )
@@ -24,15 +25,15 @@ from src.users.schemas import (
 router = APIRouter(prefix="/users", tags=["users"])
 
 
-@router.get("", response_model=Page[UserRead], summary="List users (admin)")
+@router.get("", response_model=Page[UserListItem], summary="List users (admin)")
 async def list_users(
     filters: UserFilters = Depends(),
     page: PaginationParams = Depends(pagination_params),
     _: AppUser = Depends(require_admin),
     db: AsyncSession = Depends(get_session),
-) -> Page[UserRead]:
+) -> Page[UserListItem]:
     items, total = await service.list_users(db, filters, page)
-    return Page[UserRead].model_validate(
+    return Page[UserListItem].model_validate(
         {"items": items, "total": total, "limit": page.limit, "offset": page.offset}
     )
 

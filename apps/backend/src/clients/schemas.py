@@ -21,6 +21,8 @@ class ClientRead(CustomModel):
     full_name: str
     phone: str | None
     credential_count: int
+    # Distinct sources among the client's passwords.
+    source_count: int
     created_at: datetime
 
 
