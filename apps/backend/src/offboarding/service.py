@@ -48,6 +48,10 @@ async def offboard(
 ) -> RotationJob:
     if user.id == actor.id:
         raise CannotModifySelf
+    # Lock the person and re-read their status: if two admins offboard them at the same
+    # moment, the second waits here and then sees "already offboarded" instead of
+    # starting a second job.
+    await session.refresh(user, with_for_update=True)
     if user.status == UserStatus.OFFBOARDED:
         raise UserOffboarded
     await users_service.ensure_not_last_admin(session, user)

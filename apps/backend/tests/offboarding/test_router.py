@@ -1,12 +1,15 @@
 """One-click offboarding (US-20, US-21)."""
 
+import pytest
 from httpx import AsyncClient
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.audit.constants import AuditAction
 from src.audit.models import AuditLog
-from src.users.constants import UserRole
+from src.offboarding import service
+from src.users.constants import UserRole, UserStatus
+from src.users.exceptions import UserOffboarded
 from src.users.models import AppUser
 from tests.factories import (
     auth_headers,
@@ -156,3 +159,21 @@ async def test_reveal_rejects_an_unknown_purpose(
     )
 
     assert response.status_code == 422
+
+
+async def test_offboarding_rereads_the_status_under_a_lock(
+    session: AsyncSession, admin: AppUser, member: AppUser
+) -> None:
+    """A second admin who loaded the person before the first one offboarded them must not
+    start another job: the status is read again, with the row locked."""
+    # Someone else offboards the member; this session's copy is now out of date.
+    await session.execute(
+        update(AppUser)
+        .where(AppUser.id == member.id)
+        .values(status=UserStatus.OFFBOARDED)
+        .execution_options(synchronize_session=False)
+    )
+    assert member.status == UserStatus.ACTIVE
+
+    with pytest.raises(UserOffboarded):
+        await service.offboard(session, member, admin)
