@@ -9,6 +9,7 @@ import BrandLockup from '@/components/BrandLockup.vue'
 import { useAuthStore } from '@/features/auth/useAuthStore'
 import { useIdleLogout } from '@/features/auth/useIdleLogout'
 import { useOpenTaskCount } from '@/features/rotation/queries'
+import UserAvatar from '@/features/users/UserAvatar.vue'
 
 const { t } = useI18n()
 const route = useRoute()
@@ -37,8 +38,6 @@ const activeName = computed(
       (item) => route.path === `/${item.name}` || route.path.startsWith(`/${item.name}/`),
     )?.name,
 )
-
-const userInitial = computed(() => auth.user?.full_name.trim().charAt(0).toUpperCase() ?? '')
 
 // ---- The curved bump: follows the centre of the active link, animated in CSS ----
 const nav = ref<HTMLElement | null>(null)
@@ -143,10 +142,11 @@ async function logout(): Promise<void> {
           v-if="auth.user"
           class="app-layout-sidebar__user"
         >
-          <span
+          <UserAvatar
+            :user="auth.user"
             class="app-layout-sidebar__avatar"
             aria-hidden="true"
-          >{{ userInitial }}</span>
+          />
           <p class="app-layout-sidebar__identity">
             <span class="visually-hidden">{{ t('nav.currentUser') }}</span>
             <span class="app-layout-sidebar__name">{{ auth.user.full_name }}</span>
@@ -169,7 +169,18 @@ async function logout(): Promise<void> {
     </aside>
 
     <main class="app-layout-sidebar__panel">
-      <RouterView />
+      <!--
+        Keyed by path: a new page plays its entrance, while filters (query changes) don't.
+        Each top-level block of the page comes in one after another (see .app-layout-sidebar__page).
+      -->
+      <RouterView v-slot="{ Component, route: current }">
+        <div
+          :key="current.path"
+          class="app-layout-sidebar__page"
+        >
+          <component :is="Component" />
+        </div>
+      </RouterView>
     </main>
   </div>
 </template>
@@ -281,8 +292,9 @@ async function logout(): Promise<void> {
   white-space: nowrap;
 }
 
+/* Right after the label, clear of the curved bump on the sidebar's edge. */
 .app-layout-sidebar__count {
-  margin-left: auto;
+  flex-shrink: 0;
   min-width: 22px;
   padding: 0 var(--space-2);
   border-radius: var(--radius-pill);
@@ -310,7 +322,8 @@ async function logout(): Promise<void> {
   min-width: 0;
 }
 
-.app-layout-sidebar__avatar {
+/* The photo, or initials on a pink circle when there is none. */
+.app-layout-sidebar__user .app-layout-sidebar__avatar {
   display: inline-grid;
   flex-shrink: 0;
   place-items: center;
@@ -319,6 +332,7 @@ async function logout(): Promise<void> {
   border-radius: 50%;
   background: #fbd5e3;
   color: #9d174d;
+  font-size: 14px;
   font-weight: 600;
 }
 
@@ -478,6 +492,49 @@ async function logout(): Promise<void> {
     padding: var(--space-5) var(--space-4)
       calc(var(--bottom-nav-height) + var(--space-6) + env(safe-area-inset-bottom));
     border-radius: var(--radius-panel) var(--radius-panel) 0 0;
+  }
+}
+
+/* ================= Page entrance: fade, rise and settle, block by block ================= */
+
+/*
+ * `backwards` applies the first frame during each block's delay and leaves nothing behind
+ * afterwards: a lingering transform would trap fixed and sticky elements inside the page.
+ */
+.app-layout-sidebar__page > * {
+  animation: app-layout-sidebar-enter 0.5s cubic-bezier(0.22, 1, 0.36, 1) backwards;
+}
+
+.app-layout-sidebar__page > :nth-child(2) {
+  animation-delay: 60ms;
+}
+
+.app-layout-sidebar__page > :nth-child(3) {
+  animation-delay: 120ms;
+}
+
+.app-layout-sidebar__page > :nth-child(4) {
+  animation-delay: 180ms;
+}
+
+.app-layout-sidebar__page > :nth-child(5) {
+  animation-delay: 240ms;
+}
+
+.app-layout-sidebar__page > :nth-child(n + 6) {
+  animation-delay: 300ms;
+}
+
+@keyframes app-layout-sidebar-enter {
+  from {
+    opacity: 0;
+    transform: translateY(12px) scale(0.98);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .app-layout-sidebar__page > * {
+    animation: none;
   }
 }
 
