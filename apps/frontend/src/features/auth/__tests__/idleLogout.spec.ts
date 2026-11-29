@@ -31,7 +31,8 @@ describe('Idle logout', () => {
     await vi.advanceTimersByTimeAsync(IDLE_TIMEOUT_MS + 60_000)
     await flushPromises()
 
-    expect(router.currentRoute.value.name).toBe('login')
+    // The login page is loaded lazily, so the navigation can finish a moment later.
+    await vi.waitFor(() => expect(router.currentRoute.value.name).toBe('login'))
     expect(fetchMock.mock.calls.some(([url]) => String(url).endsWith('/auth/logout'))).toBe(true)
     await vi.waitFor(() => expect(wrapper.text()).toContain('Ви не працювали 15 хвилин'))
   })
