@@ -141,13 +141,21 @@ describe('Manual queue (US-22)', () => {
     expect(row.find('.rotation-task-row__secret').text()).toBe('N3w-Gen3rated!pass')
 
     const button = (text: string) => row.findAll('button').find((b) => b.text() === text)
+    const confirmButton = () => button('Змінив — підтвердити')!
+    // Outlined until the admin starts on the row; opening the site makes it the next step.
+    expect(confirmButton().classes()).toContain('base-button--outline')
+    await row.find('a[href="https://workspace.google.com"]').trigger('click')
+    expect(confirmButton().classes()).toContain('base-button--success')
+    expect(row.classes()).toContain('rotation-task-row--started')
+
     // A misclick is undone before anything is sent...
-    await button('Підтвердити')!.trigger('click')
+    await confirmButton().trigger('click')
+    expect(row.text()).toContain('Змінено')
     await button('Скасувати')!.trigger('click')
     await vi.advanceTimersByTimeAsync(6_000)
     expect(confirmed()).toBe(false)
     // ...otherwise the change is confirmed once the undo window has passed.
-    await button('Підтвердити')!.trigger('click')
+    await confirmButton().trigger('click')
     await vi.advanceTimersByTimeAsync(6_000)
     await flushPromises()
     expect(confirmed()).toBe(true)

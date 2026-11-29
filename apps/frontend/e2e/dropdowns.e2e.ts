@@ -28,10 +28,12 @@ test('dropdowns open on click, filter as you type and sit above dialogs', async 
     await page.getByRole('option', { name: 'Звільнений' }).click()
     await expect(page).toHaveURL(/status=offboarded/)
 
-    // ---- Inside a dialog: the client filter of "Додати доступ" ----
-    await page.goto(`/users/${user.user.id}`)
-    await page.getByRole('button', { name: 'Додати доступ' }).click()
+    // ---- Inside a dialog: the client picker of "Додати пароль", opened from a client ----
+    await page.goto(`/clients?q=${encodeURIComponent(`Випадайка ${id}`)}`)
+    await page.getByRole('row', { name: clientName }).getByRole('button', { name: 'Додати пароль' }).click()
     const dialog = page.getByRole('dialog')
+    // Opened from the client, the password is preset to belong to it.
+    await expect(dialog.getByRole('combobox', { name: 'Клієнт' })).toHaveValue(clientName)
     await dialog.getByRole('combobox', { name: 'Клієнт' }).click()
     const option = page.getByRole('option', { name: clientName })
     await expect(option).toBeVisible()

@@ -25,12 +25,16 @@ export function useUserAccessQuery(userId: MaybeRefOrGetter<string>) {
   })
 }
 
-/** Grants change what users see and who is listed on client pages. */
-function useAccessCache() {
+/**
+ * Grants change what users see, who is listed on client pages, the "people with access"
+ * counts on source pages and the counts in the users list.
+ */
+export function useAccessCache() {
   const queryClient = useQueryClient()
   return (): void => {
-    void queryClient.invalidateQueries({ queryKey: accessKeys.all })
-    void queryClient.invalidateQueries({ queryKey: ['clients'] })
+    for (const key of [accessKeys.all, ['clients'], ['credentials'], ['users']]) {
+      void queryClient.invalidateQueries({ queryKey: key })
+    }
   }
 }
 

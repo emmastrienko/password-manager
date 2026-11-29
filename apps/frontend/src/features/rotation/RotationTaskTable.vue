@@ -22,9 +22,6 @@ const { t } = useI18n()
             {{ t('rotation.columns.credential') }}
           </th>
           <th scope="col">
-            {{ t('rotation.columns.status') }}
-          </th>
-          <th scope="col">
             {{ t('rotation.columns.newPassword') }}
           </th>
           <th scope="col">

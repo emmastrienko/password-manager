@@ -3,6 +3,7 @@ import type { Source, SourceCreate, SourcePage, SourceUpdate } from '@/api/types
 
 export type SourceListParams = {
   q?: string
+  source_id?: string
   limit: number
   offset: number
 }

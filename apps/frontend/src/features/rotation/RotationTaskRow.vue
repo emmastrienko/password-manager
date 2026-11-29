@@ -24,6 +24,10 @@ import { formatFullDateTime, formatRelative } from '@/utils/format'
  * One password change, on one line. While it is open the admin opens the site, shows
  * or copies the new password, sets it there and confirms (with a few seconds to undo),
  * or skips it with a reason for the audit log; the old password then stays active.
+ *
+ * The confirm button follows that flow: outlined at first, then filled green (with one
+ * pulse) once the admin copies the password or opens the site, so it asks for attention
+ * only on the row being worked on.
  */
 const { task, targetName } = defineProps<{
   task: RotationTask
@@ -40,6 +44,9 @@ const secret = useRevealedSecret(() => rotationApi.revealPending(task.id))
 const isOpen = computed(() => task.status === 'manual_required')
 const siteUrl = computed(() => task.credential.source.url ?? null)
 
+/** The admin has started on this row: copied the new password or opened the site. */
+const started = ref(false)
+
 async function guarded(action: () => Promise<unknown>, success?: string): Promise<boolean> {
   try {
     await action()
@@ -51,7 +58,11 @@ async function guarded(action: () => Promise<unknown>, success?: string): Promis
   }
 }
 
-// ---- Status: said only when it adds something; open rows are already "needs manual change" ----
+async function copyPassword(): Promise<void> {
+  if (await guarded(secret.copy, t('common.copied'))) started.value = true
+}
+
+// ---- Status: only for closed rows; open rows are already "needs manual change" ----
 const closedBadge = computed<{ tone: BadgeTone; label: string } | null>(() => {
   if (task.status === 'cancelled') return { tone: 'neutral', label: t('rotation.taskStatus.cancelled') }
   if (task.status === 'done') {
@@ -97,6 +108,7 @@ function undoConfirm(): void {
   clearTimeout(confirmTimer)
   if (confirmToast !== undefined) toast.dismiss(confirmToast)
   confirming.value = false
+  started.value = false
 }
 
 async function commitConfirm(): Promise<void> {
@@ -127,7 +139,15 @@ async function skip(): Promise<void> {
 </script>
 
 <template>
-  <tr :class="['rotation-task-row', { 'rotation-task-row--confirming': confirming }]">
+  <tr
+    :class="[
+      'rotation-task-row',
+      {
+        'rotation-task-row--started': started && isOpen && !confirming,
+        'rotation-task-row--confirming': confirming,
+      },
+    ]"
+  >
     <td>
       <RouterLink
         :to="{ name: 'source-detail', params: { sourceId: task.credential.source.id } }"
@@ -139,29 +159,16 @@ async function skip(): Promise<void> {
           <span class="rotation-task-row__name">{{ task.credential.source.name }}</span>
         </span>
       </RouterLink>
-    </td>
-
-    <td>
-      <div class="rotation-task-row__line">
-        <BaseBadge
-          v-if="closedBadge"
-          :tone="closedBadge.tone"
-        >
-          {{ closedBadge.label }}
-        </BaseBadge>
-        <BaseBadge
-          v-else-if="exposure"
-          tone="purple"
-          :title="exposure.hint"
-        >
-          {{ exposure.label }}
-        </BaseBadge>
-        <span
-          v-if="task.note"
-          class="rotation-task-row__note"
-          :title="task.note"
-        >{{ task.note }}</span>
-      </div>
+      <!-- Only on jobs about a person: what they did with the old password. -->
+      <span
+        v-if="exposure"
+        class="rotation-task-row__seen rotation-task-row__seen--yes"
+        :title="exposure.hint"
+      >{{ exposure.label }}</span>
+      <span
+        v-else-if="targetName"
+        class="rotation-task-row__seen"
+      >{{ t('rotation.exposure.none') }}</span>
     </td>
 
     <td>
@@ -188,7 +195,7 @@ async function skip(): Promise<void> {
         <BaseIconButton
           :label="t('credentials.actions.copy')"
           :disabled="secret.pending.value"
-          @click="guarded(secret.copy, t('common.copied'))"
+          @click="copyPassword"
         >
           <Copy
             :size="16"
@@ -206,12 +213,32 @@ async function skip(): Promise<void> {
     </td>
 
     <td>
-      <div
-        v-if="isOpen"
-        class="rotation-task-row__line rotation-task-row__actions"
-      >
-        <template v-if="confirming">
-          <span class="rotation-task-row__muted">{{ t('rotation.confirming') }}</span>
+      <div class="rotation-task-row__line rotation-task-row__actions">
+        <!-- Closed rows: the outcome, and the reason when it was skipped. -->
+        <template v-if="!isOpen">
+          <span
+            v-if="task.note"
+            class="rotation-task-row__note"
+            :title="task.note"
+          >{{ task.note }}</span>
+          <BaseBadge
+            v-if="closedBadge"
+            :tone="closedBadge.tone"
+          >
+            {{ closedBadge.label }}
+          </BaseBadge>
+        </template>
+        <template v-else-if="confirming">
+          <span
+            class="rotation-task-row__done"
+            role="status"
+          >
+            <Check
+              :size="16"
+              aria-hidden="true"
+            />
+            {{ t('rotation.confirming') }}
+          </span>
           <BaseButton
             variant="ghost"
             size="small"
@@ -231,6 +258,7 @@ async function skip(): Promise<void> {
             target="_blank"
             rel="noopener noreferrer"
             class="rotation-task-row__site"
+            @click="started = true"
           >
             {{ t('rotation.actions.openSite') }}
             <ExternalLink
@@ -246,8 +274,9 @@ async function skip(): Promise<void> {
             {{ t('rotation.actions.cancel') }}
           </BaseButton>
           <BaseButton
-            variant="outline"
+            :variant="started ? 'success' : 'outline'"
             size="small"
+            :class="['rotation-task-row__confirm', { 'rotation-task-row__confirm--ready': started }]"
             @click="confirm"
           >
             <Check
@@ -308,9 +337,66 @@ async function skip(): Promise<void> {
   white-space: nowrap;
 }
 
+.rotation-task-row td {
+  transition: background-color var(--transition-fast);
+}
+
+/* The row being worked on, so it is clear which one is in progress. */
+.rotation-task-row--started td {
+  background: var(--color-row-active);
+}
+
 .rotation-task-row--confirming td {
   background: var(--color-green-bg);
-  transition: background-color var(--transition-fast);
+}
+
+/* What the person did with the old password, under the login. */
+.rotation-task-row__seen {
+  display: block;
+  margin-top: 2px;
+  margin-left: calc(var(--avatar-size) + var(--space-3));
+  font-size: var(--text-small);
+  color: var(--color-text-muted);
+}
+
+.rotation-task-row__seen--yes {
+  color: var(--color-purple-text);
+  font-weight: 600;
+}
+
+.rotation-task-row__confirm {
+  min-width: 168px;
+  justify-content: center;
+}
+
+/* Once, when the button becomes the next step. */
+.rotation-task-row__confirm--ready {
+  animation: rotation-task-row-pulse 0.7s ease-out 1;
+}
+
+@keyframes rotation-task-row-pulse {
+  0% {
+    box-shadow: 0 0 0 0 rgb(21 128 61 / 45%);
+  }
+
+  100% {
+    box-shadow: 0 0 0 10px rgb(21 128 61 / 0%);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .rotation-task-row__confirm--ready {
+    animation: none;
+  }
+}
+
+.rotation-task-row__done {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  color: var(--color-success);
+  font-size: var(--text-small);
+  font-weight: 600;
 }
 
 .rotation-task-row__source {

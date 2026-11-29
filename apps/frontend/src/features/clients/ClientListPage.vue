@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Plus } from '@lucide/vue'
+import { Plus, Trash2 } from '@lucide/vue'
 import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { RouterLink, useRouter } from 'vue-router'
@@ -7,7 +7,9 @@ import { RouterLink, useRouter } from 'vue-router'
 import type { Client } from '@/api/types'
 import BaseBadge from '@/components/BaseBadge.vue'
 import BaseButton from '@/components/BaseButton.vue'
+import BaseConfirmDialog from '@/components/BaseConfirmDialog.vue'
 import BaseEmptyState from '@/components/BaseEmptyState.vue'
+import BaseIconButton from '@/components/BaseIconButton.vue'
 import BasePageHeader from '@/components/BasePageHeader.vue'
 import BasePager from '@/components/BasePager.vue'
 import BaseSearchInput from '@/components/BaseSearchInput.vue'
@@ -17,7 +19,8 @@ import { useErrorMessage } from '@/composables/useErrorMessage'
 import { useListFilters } from '@/composables/useListFilters'
 import { useToastStore } from '@/composables/useToastStore'
 import ClientFormDialog from '@/features/clients/ClientFormDialog.vue'
-import { useClientListQuery } from '@/features/clients/queries'
+import { useClientListQuery, useDeleteClient } from '@/features/clients/queries'
+import CredentialFormDialog from '@/features/credentials/CredentialFormDialog.vue'
 
 const PAGE_SIZE = 50
 
@@ -50,6 +53,34 @@ function onCreated(client: Client): void {
 
 function openClient(id: string): void {
   void router.push({ name: 'client-detail', params: { clientId: id } })
+}
+
+// ---- Row actions (ТЗ 5.3): add a password for the client, or delete the client ----
+const addFor = ref<Client | null>(null)
+const addOpen = computed({
+  get: () => addFor.value !== null,
+  set: (value: boolean) => {
+    if (!value) addFor.value = null
+  },
+})
+
+const deleteTarget = ref<Client | null>(null)
+const deleteOpen = computed({
+  get: () => deleteTarget.value !== null,
+  set: (value: boolean) => {
+    if (!value) deleteTarget.value = null
+  },
+})
+const deleteClient = useDeleteClient(() => deleteTarget.value?.id ?? '')
+
+async function confirmDelete(): Promise<void> {
+  try {
+    await deleteClient.mutateAsync()
+    toast.success(t('clients.toast.deleted'))
+    deleteTarget.value = null
+  } catch (error) {
+    toast.error(errorMessage(error))
+  }
 }
 </script>
 
@@ -135,7 +166,13 @@ function openClient(id: string): void {
               {{ t('clients.columns.phone') }}
             </th>
             <th scope="col">
+              {{ t('clients.columns.sources') }}
+            </th>
+            <th scope="col">
               {{ t('clients.columns.credentials') }}
+            </th>
+            <th scope="col">
+              <span class="visually-hidden">{{ t('clients.columns.actions') }}</span>
             </th>
           </tr>
         </thead>
@@ -159,9 +196,38 @@ function openClient(id: string): void {
               {{ client.phone ?? t('common.notSet') }}
             </td>
             <td>
+              <BaseBadge tone="blue">
+                {{ client.source_count }}
+              </BaseBadge>
+            </td>
+            <td>
               <BaseBadge tone="purple">
                 {{ client.credential_count }}
               </BaseBadge>
+            </td>
+            <td @click.stop>
+              <div class="client-list-page__actions">
+                <BaseButton
+                  variant="outline"
+                  size="small"
+                  @click="addFor = client"
+                >
+                  <Plus
+                    :size="14"
+                    aria-hidden="true"
+                  />
+                  {{ t('credentials.add') }}
+                </BaseButton>
+                <BaseIconButton
+                  :label="t('clients.deleteLabel', { name: client.full_name })"
+                  @click="deleteTarget = client"
+                >
+                  <Trash2
+                    :size="16"
+                    aria-hidden="true"
+                  />
+                </BaseIconButton>
+              </div>
             </td>
           </tr>
         </tbody>
@@ -180,6 +246,23 @@ function openClient(id: string): void {
     v-model:open="createOpen"
     @saved="onCreated"
   />
+  <CredentialFormDialog
+    v-if="addFor"
+    v-model:open="addOpen"
+    :client-id="addFor.id"
+    @created="toast.success(t('credentials.toast.created'))"
+  />
+  <BaseConfirmDialog
+    v-model:open="deleteOpen"
+    danger
+    :title="t('clients.confirmDelete.title')"
+    :text="t('clients.confirmDelete.text')"
+    :confirm-label="t('clients.confirmDelete.confirm')"
+    :confirm-text="deleteTarget?.full_name"
+    :confirm-text-label="t('clients.confirmDelete.label')"
+    :pending="deleteClient.isPending.value"
+    @confirm="confirmDelete"
+  />
 </template>
 
 <style scoped>
@@ -195,6 +278,13 @@ function openClient(id: string): void {
   align-items: center;
   gap: var(--space-3);
   margin-bottom: var(--space-4);
+}
+
+.client-list-page__actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-2);
 }
 
 .client-list-page__table-card {

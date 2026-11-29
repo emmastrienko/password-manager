@@ -34,15 +34,36 @@ describe('UserListPage', () => {
     expect(wrapper.find('.base-stat-card__value').text()).toBe('2')
   })
 
+  it('shows how many clients, sources and passwords each person has (ТЗ 7.3)', async () => {
+    mockApi({
+      'GET /api/users': () =>
+        jsonResponse({
+          items: [{ ...employee, client_count: 2, source_count: 3, credential_count: 5 }],
+          total: 1,
+          limit: 50,
+          offset: 0,
+        }),
+    })
+    const { wrapper } = await mountApp('/users', { user: admin })
+
+    const cells = wrapper.findAll('tbody tr td').map((cell) => cell.text())
+    expect(cells.slice(3, 6)).toEqual(['2', '3', '5'])
+  })
+
   it('sends the URL filters to the API', async () => {
     const fetchMock = mockApi({
       'GET /api/users': () => jsonResponse({ items: [], total: 0, limit: 50, offset: 0 }),
     })
-    const { wrapper } = await mountApp('/users?q=іван&status=blocked', { user: admin })
+    const { wrapper } = await mountApp('/users?q=іван&status=blocked&client=c1&source=s1', {
+      user: admin,
+    })
 
     const url = requestUrl(fetchMock, '/api/users')
     expect(url.searchParams.get('q')).toBe('іван')
     expect(url.searchParams.get('status')).toBe('blocked')
+    // ТЗ 7.2: people who can see a password of this client / source.
+    expect(url.searchParams.get('client_id')).toBe('c1')
+    expect(url.searchParams.get('source_id')).toBe('s1')
     expect(wrapper.text()).toContain('Нічого не знайдено')
     expect(wrapper.text()).toContain('Скинути фільтр')
   })

@@ -14,6 +14,9 @@ export type UserListParams = {
   q?: string
   status?: UserStatus
   role?: UserRole
+  /** People who can see a password of this client / source. */
+  client_id?: string
+  source_id?: string
   limit: number
   offset: number
 }

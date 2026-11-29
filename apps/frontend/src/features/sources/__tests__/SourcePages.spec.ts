@@ -31,6 +31,38 @@ describe('SourceListPage', () => {
     expect(row.text()).not.toContain('www.')
   })
 
+  it('filters by source and deletes a source from its row (ТЗ 1.2, 1.3)', async () => {
+    const fetchMock = mockApi({
+      'GET /api/sources': () => page([makeSource()], { credential_total: 1 }),
+      [`DELETE /api/sources/${SOURCE_ID}`]: () => new Response(null, { status: 204 }),
+    })
+    const { wrapper } = await mountApp(`/sources?source=${SOURCE_ID}`, { user: makeUser() })
+
+    const listCall = fetchMock.mock.calls
+      .map(([url]) => new URL(String(url), 'http://x'))
+      .find((url) => url.pathname === '/api/sources' && url.searchParams.get('limit') === '50')!
+    expect(listCall.searchParams.get('source_id')).toBe(SOURCE_ID)
+
+    const row = wrapper.find('tbody tr')
+    expect(row.findAll('button').some((b) => b.text() === 'Додати пароль')).toBe(true)
+    await row.find('button[aria-label="Видалити джерело Google Workspace"]').trigger('click')
+    await flushPromises()
+    const confirm = () =>
+      [...document.body.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')].find(
+        (b) => b.textContent?.trim() === 'Видалити',
+      )!
+    // Typing the name is required before deleting, as on the source page.
+    expect(confirm().disabled).toBe(true)
+    const input = document.body.querySelector<HTMLInputElement>('[role="dialog"] input')!
+    input.value = 'Google Workspace'
+    input.dispatchEvent(new Event('input'))
+    await flushPromises()
+    confirm().click()
+    await flushPromises()
+
+    expect(fetchMock.mock.calls.some(([, init]) => init?.method === 'DELETE')).toBe(true)
+  })
+
   it('shows regular users their own passwords instead of sources', async () => {
     const fetchMock = mockApi({
       'GET /api/me/credentials': () => page([], { source_total: 0, sources: [] }),
@@ -113,5 +145,61 @@ describe('SourceDetailPage credentials', () => {
     await vi.waitFor(() =>
       expect(document.body.textContent).toContain('Дані змінено іншим адміністратором'),
     )
+  })
+})
+
+describe('SourceDetailPage: who has access (ТЗ 4.1–4.4)', () => {
+  const OLHA = '00000000-0000-7000-8000-000000000003'
+  const grantees = [
+    {
+      user: { id: '00000000-0000-7000-8000-000000000002', login: 'ivan', full_name: 'Іван Петренко', status: 'active' },
+      granted_at: '2026-11-20T10:00:00Z',
+      direct: true,
+      via_client: null,
+    },
+    {
+      user: { id: OLHA, login: 'olha', full_name: 'Ольга Коваль', status: 'active' },
+      granted_at: '2026-11-21T10:00:00Z',
+      direct: false,
+      via_client: { id: '00000000-0000-7000-8000-0000000000d1', full_name: 'ТОВ Акме' },
+    },
+  ]
+
+  it('counts people with access, filters by user and lists them per password', async () => {
+    const fetchMock = mockApi({
+      [`GET /api/sources/${SOURCE_ID}`]: () => jsonResponse(makeSource()),
+      [`GET /api/sources/${SOURCE_ID}/credentials`]: () =>
+        page([{ ...makeCredential(), user_count: 2 }], {
+          user_total: 2,
+          users: grantees.map((grantee) => grantee.user),
+        }),
+      [`GET /api/credentials/${CREDENTIAL_ID}/access`]: () => jsonResponse(grantees),
+      [`DELETE /api/users/${OLHA}/access/clients/00000000-0000-7000-8000-0000000000d1`]: () =>
+        new Response(null, { status: 204 }),
+    })
+    const { wrapper } = await mountApp(`/sources/${SOURCE_ID}`, { user: makeUser() })
+    await vi.waitFor(() => expect(wrapper.find('tbody tr').exists()).toBe(true))
+
+    expect(wrapper.findAll('.base-stat-card__value').map((card) => card.text())).toEqual(['1', '2'])
+    await wrapper.find('.credential-table-row__people').trigger('click')
+    await vi.waitFor(() => expect(document.body.textContent).toContain('Ольга Коваль'))
+    expect(document.body.textContent).toContain('Користувачі з доступом')
+    expect(document.body.textContent).toContain('Клієнт: ТОВ Акме')
+
+    // Access through the client is taken away only after a warning about the whole client.
+    const items = [...document.body.querySelectorAll<HTMLElement>('.credential-access__item')]
+    ;[...items[1]!.querySelectorAll('button')].find((b) => b.textContent?.trim() === 'Забрати доступ')!.click()
+    await vi.waitFor(() => expect(document.body.textContent).toContain('Буде забрано доступ до всіх паролів'))
+    const confirm = [...document.body.querySelectorAll<HTMLButtonElement>('[role="alertdialog"] button, [role="dialog"] button')]
+      .filter((b) => b.textContent?.trim() === 'Забрати доступ')
+      .at(-1)!
+    confirm.click()
+    await flushPromises()
+
+    expect(
+      fetchMock.mock.calls.some(
+        ([url, init]) => init?.method === 'DELETE' && String(url).includes(`/users/${OLHA}/access/clients/`),
+      ),
+    ).toBe(true)
   })
 })

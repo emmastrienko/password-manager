@@ -50,6 +50,7 @@ export function makeClient(overrides: Partial<Client> = {}): Client {
     full_name: 'ТОВ «Сонячна ферма»',
     phone: '+380442001010',
     credential_count: 2,
+    source_count: 1,
     created_at: '2026-11-01T09:00:00Z',
     ...overrides,
   }

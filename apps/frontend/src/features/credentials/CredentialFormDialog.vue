@@ -13,12 +13,17 @@ import { useErrorMessage } from '@/composables/useErrorMessage'
 import { useClientOptions } from '@/features/clients/queries'
 import { useCreateCredential } from '@/features/credentials/queries'
 import { sourcesApi } from '@/features/sources/api'
+import { useSourceOptions } from '@/features/sources/queries'
 
 // The editor (ProseMirror) is heavy; load it only when a dialog actually opens.
 const BaseRichTextEditor = defineAsyncComponent(() => import('@/components/BaseRichTextEditor.vue'))
 
-/** Adds an account to a source; the password is pre-filled by the source's policy. */
-const { sourceId } = defineProps<{ sourceId: string }>()
+/**
+ * Adds an account; the password is pre-filled by the source's policy. Opened from a
+ * source, the source is fixed; opened from a client (ТЗ 5.4), the client is preset and
+ * the source is picked here.
+ */
+const { sourceId, clientId } = defineProps<{ sourceId?: string; clientId?: string }>()
 
 const emit = defineEmits<{ created: [] }>()
 
@@ -27,14 +32,18 @@ const open = defineModel<boolean>('open', { required: true })
 const { t } = useI18n()
 const errorMessage = useErrorMessage()
 
-const form = reactive({ login: '', password: '', comment: '', clientId: '' })
-const errors = reactive({ login: '', password: '', form: '' })
+const form = reactive({ login: '', password: '', comment: '', clientId: '', sourceId: '' })
+const errors = reactive({ login: '', password: '', source: '', form: '' })
 const generating = ref(false)
+const chosenSource = computed(() => sourceId ?? form.sourceId)
+
+const sourceOptions = useSourceOptions(() => open.value && !sourceId)
 
 async function generate(): Promise<void> {
+  if (!chosenSource.value) return
   generating.value = true
   try {
-    form.password = (await sourcesApi.generatePassword(sourceId)).password
+    form.password = (await sourcesApi.generatePassword(chosenSource.value)).password
   } catch (error) {
     errors.form = errorMessage(error)
   } finally {
@@ -42,15 +51,31 @@ async function generate(): Promise<void> {
   }
 }
 
-watch(open, (isOpen) => {
-  if (!isOpen) {
-    form.password = '' // do not keep a secret around after the dialog closes
-    return
-  }
-  Object.assign(form, { login: '', password: '', comment: '', clientId: '' })
-  Object.assign(errors, { login: '', password: '', form: '' })
-  void generate()
-})
+// Immediate: a dialog created already open (e.g. from a list row) is set up as well.
+watch(
+  open,
+  (isOpen) => {
+    if (!isOpen) {
+      form.password = '' // do not keep a secret around after the dialog closes
+      return
+    }
+    Object.assign(form, { login: '', password: '', comment: '', clientId: clientId ?? '', sourceId: '' })
+    Object.assign(errors, { login: '', password: '', source: '', form: '' })
+    void generate()
+  },
+  { immediate: true },
+)
+
+// A source picked here brings its own password rules: generate for it.
+watch(
+  () => form.sourceId,
+  (picked) => {
+    if (picked) {
+      errors.source = ''
+      void generate()
+    }
+  },
+)
 
 const clientOptions = useClientOptions(open)
 const clientSelectOptions = computed(() => [
@@ -58,14 +83,15 @@ const clientSelectOptions = computed(() => [
   ...clientOptions.value,
 ])
 
-const createCredential = useCreateCredential(() => sourceId)
+const createCredential = useCreateCredential(chosenSource)
 const pending = computed(() => createCredential.isPending.value)
 
 async function submit(): Promise<void> {
   errors.login = form.login.trim() ? '' : t('credentials.form.loginRequired')
   errors.password = form.password ? '' : t('credentials.form.passwordRequired')
+  errors.source = chosenSource.value ? '' : t('credentials.form.sourceRequired')
   errors.form = ''
-  if (errors.login || errors.password) return
+  if (errors.login || errors.password || errors.source) return
   try {
     await createCredential.mutateAsync({
       login: form.login.trim(),
@@ -97,6 +123,23 @@ async function submit(): Promise<void> {
       novalidate
       @submit.prevent="submit"
     >
+      <div
+        v-if="!sourceId"
+        class="credential-form__client"
+      >
+        <span class="credential-form__label">{{ t('credentials.form.source') }}</span>
+        <BaseComboboxSelect
+          v-model="form.sourceId"
+          :options="sourceOptions"
+          :label="t('credentials.form.source')"
+          :placeholder="t('credentials.form.sourcePlaceholder')"
+        />
+        <span
+          v-if="errors.source"
+          class="credential-form__error"
+          role="alert"
+        >{{ errors.source }}</span>
+      </div>
       <BaseTextField
         v-model="form.login"
         :label="t('credentials.form.login')"
@@ -168,6 +211,11 @@ async function submit(): Promise<void> {
 </template>
 
 <style scoped>
+.credential-form__error {
+  font-size: var(--text-small);
+  color: var(--color-danger);
+}
+
 .credential-form {
   display: flex;
   flex-direction: column;

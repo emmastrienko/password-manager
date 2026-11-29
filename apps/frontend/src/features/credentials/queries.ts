@@ -15,6 +15,7 @@ export const credentialKeys = {
   list: (sourceId: string, params: CredentialListParams) =>
     [...credentialKeys.lists(sourceId), params] as const,
   search: (params: CredentialSearchParams) => [...credentialKeys.all, 'search', params] as const,
+  grantees: (id: string) => [...credentialKeys.all, 'grantees', id] as const,
 }
 
 // Secrets are never put in the query cache: reveal results live only in the component
@@ -28,6 +29,18 @@ export function useCredentialListQuery(
     queryKey: computed(() => credentialKeys.list(toValue(sourceId), toValue(params))),
     queryFn: () => credentialsApi.list(toValue(sourceId), toValue(params)),
     placeholderData: keepPreviousData,
+  })
+}
+
+/** Who can see one password (the "Користувачі з доступом" dialog). */
+export function useCredentialGranteesQuery(
+  id: MaybeRefOrGetter<string>,
+  enabled: MaybeRefOrGetter<boolean> = true,
+) {
+  return useQuery({
+    queryKey: computed(() => credentialKeys.grantees(toValue(id))),
+    queryFn: () => credentialsApi.grantees(toValue(id)),
+    enabled: computed(() => toValue(enabled)),
   })
 }
 
@@ -51,7 +64,7 @@ export function useCredentialSearchQuery(
 function useCredentialCache() {
   const queryClient = useQueryClient()
   return (): void => {
-    for (const key of [credentialKeys.all, ['sources'], ['clients'], ['access']]) {
+    for (const key of [credentialKeys.all, ['sources'], ['clients'], ['access'], ['users']]) {
       void queryClient.invalidateQueries({ queryKey: key })
     }
   }

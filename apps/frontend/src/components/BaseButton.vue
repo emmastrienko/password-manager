@@ -1,9 +1,10 @@
 <script setup lang="ts">
 /**
  * `outline` and `ghost` are the quiet variants for actions repeated on every table row,
- * where a solid button per row would be the loudest thing on the page.
+ * where a solid button per row would be the loudest thing on the page. `success` is the
+ * row action that is due now (e.g. confirm, once the admin has started on that row).
  */
-type ButtonVariant = 'primary' | 'secondary' | 'danger' | 'outline' | 'ghost'
+type ButtonVariant = 'primary' | 'secondary' | 'danger' | 'outline' | 'ghost' | 'success'
 
 const {
   variant = 'primary',
@@ -60,6 +61,11 @@ const {
 
 .base-button--danger {
   background: var(--color-danger);
+  color: var(--color-primary-text);
+}
+
+.base-button--success {
+  background: var(--color-success);
   color: var(--color-primary-text);
 }
 

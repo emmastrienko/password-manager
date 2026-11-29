@@ -19,6 +19,8 @@ import TemporaryPasswordDialog from '@/features/users/TemporaryPasswordDialog.vu
 import UserAvatar from '@/features/users/UserAvatar.vue'
 import UserFormDialog from '@/features/users/UserFormDialog.vue'
 import { isUserStatus, STATUS_TONE, USER_STATUSES } from '@/features/users/presentation'
+import { useClientOptions } from '@/features/clients/queries'
+import { useSourceOptions } from '@/features/sources/queries'
 import { useUserListQuery } from '@/features/users/queries'
 
 const PAGE_SIZE = 50
@@ -29,6 +31,8 @@ const errorMessage = useErrorMessage()
 
 const { filters, offset, isFiltered, update, setOffset, reset } = useListFilters([
   'q',
+  'client',
+  'source',
   'status',
 ] as const)
 
@@ -41,14 +45,36 @@ const status = computed({
   set: (value: string) => update({ status: value }),
 })
 
+// ТЗ 7.2: who can see a password of this client / source.
+const client = computed({
+  get: () => filters.value.client,
+  set: (value: string) => update({ client: value }),
+})
+const source = computed({
+  get: () => filters.value.source,
+  set: (value: string) => update({ source: value }),
+})
+const clientOptions = useClientOptions()
+const sourceOptions = useSourceOptions()
+const clientFilterOptions = computed(() => [
+  { value: '', label: t('access.grant.allClients') },
+  ...clientOptions.value,
+])
+const sourceFilterOptions = computed(() => [
+  { value: '', label: t('sources.allSources') },
+  ...sourceOptions.value,
+])
+
 const statusOptions = computed(() => [
-  { value: '', label: t('common.all') },
+  { value: '', label: t('users.allStatuses') },
   ...USER_STATUSES.map((value) => ({ value, label: t(`users.status.${value}`) })),
 ])
 
 const { data, isPending, isError, error, refetch } = useUserListQuery(() => ({
   q: filters.value.q.trim() || undefined,
   status: isUserStatus(filters.value.status) ? filters.value.status : undefined,
+  client_id: filters.value.client || undefined,
+  source_id: filters.value.source || undefined,
   limit: PAGE_SIZE,
   offset: offset.value,
 }))
@@ -106,6 +132,16 @@ function openUser(id: string): void {
       :placeholder="t('users.searchPlaceholder')"
     />
     <BaseComboboxSelect
+      v-model="client"
+      :label="t('users.clientFilter')"
+      :options="clientFilterOptions"
+    />
+    <BaseComboboxSelect
+      v-model="source"
+      :label="t('users.sourceFilter')"
+      :options="sourceFilterOptions"
+    />
+    <BaseComboboxSelect
       v-model="status"
       :label="t('users.statusFilter')"
       :options="statusOptions"
@@ -157,10 +193,16 @@ function openUser(id: string): void {
               {{ t('users.columns.fullName') }}
             </th>
             <th scope="col">
-              {{ t('users.columns.login') }}
+              {{ t('users.columns.phone') }}
             </th>
             <th scope="col">
-              {{ t('users.columns.phone') }}
+              {{ t('users.columns.clients') }}
+            </th>
+            <th scope="col">
+              {{ t('users.columns.sources') }}
+            </th>
+            <th scope="col">
+              {{ t('users.columns.credentials') }}
             </th>
             <th scope="col">
               {{ t('users.columns.status') }}
@@ -189,11 +231,25 @@ function openUser(id: string): void {
                 v-if="user.role === 'admin'"
                 class="user-list-page__role"
               >{{ t('users.role.admin') }}</span>
-            </td>
-            <td class="user-list-page__mono">
-              {{ user.login }}
+              <span class="user-list-page__login">{{ user.login }}</span>
             </td>
             <td>{{ user.phone ?? t('common.notSet') }}</td>
+            <!-- Admins see everything; counts are about what was granted. -->
+            <td>
+              <BaseBadge tone="purple">
+                {{ user.client_count }}
+              </BaseBadge>
+            </td>
+            <td>
+              <BaseBadge tone="blue">
+                {{ user.source_count }}
+              </BaseBadge>
+            </td>
+            <td>
+              <BaseBadge tone="blue">
+                {{ user.credential_count }}
+              </BaseBadge>
+            </td>
             <td>
               <BaseBadge :tone="STATUS_TONE[user.status]">
                 {{ t(`users.status.${user.status}`) }}
@@ -296,15 +352,18 @@ function openUser(id: string): void {
   text-decoration: none;
 }
 
+/* Login under the name, so the row keeps the counts the spec asks for. */
+.user-list-page__login {
+  display: block;
+  font-family: var(--font-mono);
+  font-size: var(--text-small);
+  color: var(--color-text-muted);
+}
+
 .user-list-page__role {
   margin-left: var(--space-2);
   font-size: var(--text-small);
   color: var(--color-purple-text);
-}
-
-.user-list-page__mono {
-  font-family: var(--font-mono);
-  font-size: var(--text-secondary);
 }
 
 .user-list-page__note {

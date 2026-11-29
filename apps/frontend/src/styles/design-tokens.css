@@ -38,6 +38,8 @@
   --color-green-text: #14532d;
   --color-amber-bg: #fdefd3;
   --color-amber-text: #7c2d12;
+  --color-success: #15803d; /* the "do it now" step of a row, e.g. confirming a change */
+  --color-row-active: #f7f7f9; /* the table row being worked on */
   --color-danger: #b91c1c; /* destructive actions only */
   --color-danger-border: #f3b4b4;
   --color-danger-bg: #fdecee; /* hover behind a destructive menu item */

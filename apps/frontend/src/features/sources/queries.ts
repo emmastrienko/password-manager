@@ -7,6 +7,7 @@ import { sourcesApi, type SourceListParams } from '@/features/sources/api'
 export const sourceKeys = {
   all: ['sources'] as const,
   lists: () => [...sourceKeys.all, 'list'] as const,
+  options: () => [...sourceKeys.all, 'options'] as const,
   list: (params: SourceListParams) => [...sourceKeys.lists(), params] as const,
   detail: (id: string) => [...sourceKeys.all, 'detail', id] as const,
   logo: (id: string) => [...sourceKeys.all, 'logo', id] as const,
@@ -22,6 +23,22 @@ export function useSourceListQuery(
     enabled: computed(() => toValue(enabled)),
     placeholderData: keepPreviousData,
   })
+}
+
+/** The API page size cap; also the size of the source pickers (see useSourceOptions). */
+export const SOURCE_OPTIONS_LIMIT = 100
+
+/** Options for source pickers. The picker filters as you type, on the client side. */
+export function useSourceOptions(enabled: MaybeRefOrGetter<boolean> = true) {
+  const query = useQuery({
+    queryKey: sourceKeys.options(),
+    queryFn: () => sourcesApi.list({ limit: SOURCE_OPTIONS_LIMIT, offset: 0 }),
+    enabled: computed(() => toValue(enabled)),
+    staleTime: 60_000,
+  })
+  return computed(() =>
+    (query.data.value?.items ?? []).map((source) => ({ value: source.id, label: source.name })),
+  )
 }
 
 export function useSourceQuery(id: MaybeRefOrGetter<string>) {

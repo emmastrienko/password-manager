@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Plus } from '@lucide/vue'
+import { Plus, Trash2 } from '@lucide/vue'
 import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { RouterLink, useRouter } from 'vue-router'
@@ -7,7 +7,10 @@ import { RouterLink, useRouter } from 'vue-router'
 import type { Source } from '@/api/types'
 import BaseBadge from '@/components/BaseBadge.vue'
 import BaseButton from '@/components/BaseButton.vue'
+import BaseComboboxSelect from '@/components/BaseComboboxSelect.vue'
+import BaseConfirmDialog from '@/components/BaseConfirmDialog.vue'
 import BaseEmptyState from '@/components/BaseEmptyState.vue'
+import BaseIconButton from '@/components/BaseIconButton.vue'
 import BasePageHeader from '@/components/BasePageHeader.vue'
 import BasePager from '@/components/BasePager.vue'
 import BaseSearchInput from '@/components/BaseSearchInput.vue'
@@ -18,9 +21,10 @@ import { useListFilters } from '@/composables/useListFilters'
 import { useToastStore } from '@/composables/useToastStore'
 import MyCredentialList from '@/features/access/MyCredentialList.vue'
 import { useAuthStore } from '@/features/auth/useAuthStore'
+import CredentialFormDialog from '@/features/credentials/CredentialFormDialog.vue'
 import SourceFormDialog from '@/features/sources/SourceFormDialog.vue'
 import SourceLogo from '@/features/sources/SourceLogo.vue'
-import { useSourceListQuery } from '@/features/sources/queries'
+import { useDeleteSource, useSourceListQuery, useSourceOptions } from '@/features/sources/queries'
 import { displayHost } from '@/utils/format'
 
 const PAGE_SIZE = 50
@@ -31,7 +35,10 @@ const auth = useAuthStore()
 const toast = useToastStore()
 const errorMessage = useErrorMessage()
 
-const { filters, offset, isFiltered, update, setOffset, reset } = useListFilters(['q'] as const)
+const { filters, offset, isFiltered, update, setOffset, reset } = useListFilters([
+  'q',
+  'source',
+] as const)
 const search = useDebouncedModel(
   () => filters.value.q,
   (q) => update({ q }),
@@ -39,9 +46,25 @@ const search = useDebouncedModel(
 
 // Admins manage sources; regular users see the passwords granted to them instead.
 const { data, isPending, isError, error, refetch } = useSourceListQuery(
-  () => ({ q: filters.value.q.trim() || undefined, limit: PAGE_SIZE, offset: offset.value }),
+  () => ({
+    q: filters.value.q.trim() || undefined,
+    source_id: filters.value.source || undefined,
+    limit: PAGE_SIZE,
+    offset: offset.value,
+  }),
   () => auth.isAdmin,
 )
+
+// ТЗ 1.2: a select with search over all sources.
+const sourceOptions = useSourceOptions(() => auth.isAdmin)
+const sourceFilterOptions = computed(() => [
+  { value: '', label: t('sources.allSources') },
+  ...sourceOptions.value,
+])
+const sourceFilter = computed({
+  get: () => filters.value.source,
+  set: (source: string) => update({ source }),
+})
 
 const sources = computed(() => data.value?.items ?? [])
 const total = computed(() => data.value?.total ?? 0)
@@ -54,6 +77,34 @@ function onCreated(source: Source): void {
 
 function openSource(id: string): void {
   void router.push({ name: 'source-detail', params: { sourceId: id } })
+}
+
+// ---- Row actions (ТЗ 1.3): add a password to the source, or delete it ----
+const addTo = ref<Source | null>(null)
+const addOpen = computed({
+  get: () => addTo.value !== null,
+  set: (value: boolean) => {
+    if (!value) addTo.value = null
+  },
+})
+
+const deleteTarget = ref<Source | null>(null)
+const deleteOpen = computed({
+  get: () => deleteTarget.value !== null,
+  set: (value: boolean) => {
+    if (!value) deleteTarget.value = null
+  },
+})
+const deleteSource = useDeleteSource(() => deleteTarget.value?.id ?? '')
+
+async function confirmDelete(): Promise<void> {
+  try {
+    await deleteSource.mutateAsync()
+    toast.success(t('sources.toast.deleted'))
+    deleteTarget.value = null
+  } catch (error) {
+    toast.error(errorMessage(error))
+  }
 }
 </script>
 
@@ -97,6 +148,11 @@ function openSource(id: string): void {
         v-model="search"
         :label="t('common.search')"
         :placeholder="t('sources.searchPlaceholder')"
+      />
+      <BaseComboboxSelect
+        v-model="sourceFilter"
+        :label="t('sources.sourceFilter')"
+        :options="sourceFilterOptions"
       />
       <BaseButton
         v-if="isFiltered"
@@ -150,6 +206,9 @@ function openSource(id: string): void {
               <th scope="col">
                 {{ t('sources.columns.credentials') }}
               </th>
+              <th scope="col">
+                <span class="visually-hidden">{{ t('sources.columns.actions') }}</span>
+              </th>
             </tr>
           </thead>
           <tbody>
@@ -179,6 +238,30 @@ function openSource(id: string): void {
                   {{ source.credential_count }}
                 </BaseBadge>
               </td>
+              <td @click.stop>
+                <div class="source-list-page__actions">
+                  <BaseButton
+                    variant="outline"
+                    size="small"
+                    @click="addTo = source"
+                  >
+                    <Plus
+                      :size="14"
+                      aria-hidden="true"
+                    />
+                    {{ t('credentials.add') }}
+                  </BaseButton>
+                  <BaseIconButton
+                    :label="t('sources.deleteLabel', { name: source.name })"
+                    @click="deleteTarget = source"
+                  >
+                    <Trash2
+                      :size="16"
+                      aria-hidden="true"
+                    />
+                  </BaseIconButton>
+                </div>
+              </td>
             </tr>
           </tbody>
         </table>
@@ -195,6 +278,23 @@ function openSource(id: string): void {
     <SourceFormDialog
       v-model:open="createOpen"
       @saved="onCreated"
+    />
+    <CredentialFormDialog
+      v-if="addTo"
+      v-model:open="addOpen"
+      :source-id="addTo.id"
+      @created="toast.success(t('credentials.toast.created'))"
+    />
+    <BaseConfirmDialog
+      v-model:open="deleteOpen"
+      :title="t('sources.confirmDelete.title')"
+      :text="t('sources.confirmDelete.text')"
+      :confirm-label="t('sources.confirmDelete.confirm')"
+      danger
+      :pending="deleteSource.isPending.value"
+      :confirm-text="deleteTarget?.name"
+      :confirm-text-label="t('sources.confirmDelete.label', { name: deleteTarget?.name ?? '' })"
+      @confirm="confirmDelete"
     />
   </template>
 </template>
@@ -250,6 +350,13 @@ function openSource(id: string): void {
 
 .source-list-page__logo-cell {
   width: calc(var(--avatar-size) + 2 * var(--space-4));
+}
+
+.source-list-page__actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-2);
 }
 
 .source-list-page__name {

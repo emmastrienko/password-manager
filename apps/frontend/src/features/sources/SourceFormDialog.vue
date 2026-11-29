@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed, reactive, ref, watch } from 'vue'
+import { ImagePlus, X } from '@lucide/vue'
+import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 import { ApiError } from '@/api/http'
@@ -7,12 +8,18 @@ import type { PasswordPolicy, Source } from '@/api/types'
 import BaseButton from '@/components/BaseButton.vue'
 import BaseCheckbox from '@/components/BaseCheckbox.vue'
 import BaseDialog from '@/components/BaseDialog.vue'
+import BaseIconButton from '@/components/BaseIconButton.vue'
 import BaseTextField from '@/components/BaseTextField.vue'
 import { useErrorMessage } from '@/composables/useErrorMessage'
+import { useToastStore } from '@/composables/useToastStore'
+import { sourcesApi } from '@/features/sources/api'
 import { DEFAULT_POLICY } from '@/features/sources/policy'
-import { useCreateSource, useUpdateSource } from '@/features/sources/queries'
+import { useCreateSource, useSourceCache, useUpdateSource } from '@/features/sources/queries'
 
-/** Creates a source, or edits one when `source` is given. */
+/**
+ * Creates a source (ТЗ 2: logo and name, plus the address and password rules), or edits
+ * one when `source` is given; an existing source changes its logo on its own page.
+ */
 const { source } = defineProps<{ source?: Source }>()
 
 const emit = defineEmits<{ saved: [source: Source] }>()
@@ -21,6 +28,26 @@ const open = defineModel<boolean>('open', { required: true })
 
 const { t } = useI18n()
 const errorMessage = useErrorMessage()
+const toast = useToastStore()
+const cache = useSourceCache()
+
+// ---- Logo (new sources only): previewed here, uploaded right after the source exists ----
+const logo = ref<File | null>(null)
+const logoPreview = ref<string | null>(null)
+
+function setLogo(file: File | null): void {
+  if (logoPreview.value) URL.revokeObjectURL(logoPreview.value)
+  logo.value = file
+  logoPreview.value = file ? URL.createObjectURL(file) : null
+}
+
+function onLogoPicked(event: Event): void {
+  const input = event.target as HTMLInputElement
+  setLogo(input.files?.[0] ?? null)
+  input.value = ''
+}
+
+onBeforeUnmount(() => setLogo(null))
 
 const form = reactive({ name: '', url: '', customPolicy: false })
 const policy = reactive<PasswordPolicy>({ ...DEFAULT_POLICY })
@@ -41,6 +68,7 @@ watch(
     form.customPolicy = Boolean(source?.password_policy)
     Object.assign(policy, DEFAULT_POLICY, source?.password_policy ?? {})
     Object.assign(errors, { name: '', url: '', form: '' })
+    setLogo(null)
   },
   { immediate: true },
 )
@@ -67,9 +95,18 @@ async function submit(): Promise<void> {
     password_policy: form.customPolicy ? { ...policy } : null,
   }
   try {
-    const saved = source
+    let saved = source
       ? await updateSource.mutateAsync(data)
       : await createSource.mutateAsync(data)
+    if (!source && logo.value) {
+      // The source is saved either way; a rejected file only loses the logo.
+      try {
+        saved = await sourcesApi.uploadLogo(saved.id, logo.value)
+        cache.store(saved)
+      } catch (error) {
+        toast.error(t('sources.create.logoFailed', { reason: errorMessage(error) }))
+      }
+    }
     emit('saved', saved)
     open.value = false
   } catch (error) {
@@ -92,6 +129,45 @@ async function submit(): Promise<void> {
       novalidate
       @submit.prevent="submit"
     >
+      <div
+        v-if="!source"
+        class="source-form__logo"
+      >
+        <label class="source-form__logo-pick">
+          <img
+            v-if="logoPreview"
+            :src="logoPreview"
+            alt=""
+            class="source-form__logo-image"
+          >
+          <ImagePlus
+            v-else
+            :size="22"
+            aria-hidden="true"
+          />
+          <input
+            type="file"
+            accept="image/png,image/jpeg,image/webp"
+            class="visually-hidden"
+            @change="onLogoPicked"
+          >
+          <span class="visually-hidden">{{ t('sources.form.logo') }}</span>
+        </label>
+        <span class="source-form__logo-text">
+          <span class="source-form__logo-title">{{ t('sources.form.logo') }}</span>
+          <span class="source-form__hint">{{ logo ? logo.name : t('sources.form.logoHint') }}</span>
+        </span>
+        <BaseIconButton
+          v-if="logo"
+          :label="t('sources.logo.remove')"
+          @click="setLogo(null)"
+        >
+          <X
+            :size="16"
+            aria-hidden="true"
+          />
+        </BaseIconButton>
+      </div>
       <BaseTextField
         v-model="form.name"
         :label="t('sources.form.name')"
@@ -172,6 +248,50 @@ async function submit(): Promise<void> {
 </template>
 
 <style scoped>
+.source-form__logo {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+/* The picker is the logo tile itself: a dashed square, then the chosen image. */
+.source-form__logo-pick {
+  display: grid;
+  flex-shrink: 0;
+  place-items: center;
+  width: 56px;
+  height: 56px;
+  overflow: hidden;
+  border: 1.5px dashed var(--color-divider);
+  border-radius: var(--radius-card);
+  background: var(--color-panel);
+  color: var(--color-text-muted);
+  cursor: pointer;
+  transition: border-color var(--transition-fast);
+}
+
+.source-form__logo-pick:hover,
+.source-form__logo-pick:focus-within {
+  border-color: var(--color-text);
+}
+
+.source-form__logo-image {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.source-form__logo-text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.source-form__logo-title {
+  font-weight: 600;
+}
+
 .source-form {
   display: flex;
   flex-direction: column;

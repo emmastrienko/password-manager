@@ -60,3 +60,10 @@ const value = defineModel<string>({ required: true })
   color: var(--color-text-muted);
 }
 </style>
+
+<style>
+/* Dialogs are white: the field takes the grey of the page so it stays visible. */
+[role='dialog'] .base-search-input {
+  background: var(--color-panel);
+}
+</style>

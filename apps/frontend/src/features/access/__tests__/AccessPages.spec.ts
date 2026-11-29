@@ -98,7 +98,7 @@ describe('Admin: user access', () => {
     expect(wrapper.find('.user-access__chips').text()).toContain(client.full_name)
   })
 
-  it('grants the passwords ticked in the dialog (US-12, US-14)', async () => {
+  it('grants a password with one click (ТЗ 8.3.1)', async () => {
     const other = makeCredential({
       id: '00000000-0000-7000-8000-0000000000c2',
       login: 'sales@demo-company.ua',
@@ -112,23 +112,76 @@ describe('Admin: user access', () => {
 
     const add = wrapper.findAll('button').find((button) => button.text() === 'Додати доступ')
     await add!.trigger('click')
-    await vi.waitFor(() =>
-      expect(document.body.textContent).toContain('Google Workspace · sales@demo-company.ua'),
-    )
+    await vi.waitFor(() => expect(document.body.textContent).toContain('sales@demo-company.ua'))
 
-    // The direct grant is shown as already given and cannot be ticked again.
-    const boxes = [...document.body.querySelectorAll<HTMLInputElement>('.grant-access__item input')]
-    expect(boxes[0]!.checked && boxes[0]!.disabled).toBe(true)
-    boxes[1]!.click()
-    await flushPromises()
-    dialogButton('Надати доступ (1)')!.click()
+    // The password the user already sees is marked, not offered again.
+    const items = [...document.body.querySelectorAll<HTMLElement>('.grant-access__item')]
+    expect(items[0]!.textContent).toContain('Вже надано')
+    const grant = [...items[1]!.querySelectorAll('button')].find((b) => b.textContent?.trim() === 'Надати')
+    grant!.click()
     await flushPromises()
 
     const call = fetchMock.mock.calls.find(([, init]) => init?.method === 'POST')!
-    expect(JSON.parse(String(call[1]!.body))).toEqual({
-      credential_ids: [other.id],
-      client_ids: [],
+    expect(JSON.parse(String(call[1]!.body))).toEqual({ credential_ids: [other.id], client_ids: [] })
+  })
+
+  it("opens a client's passwords and grants the ticked ones, or the whole client (ТЗ 8.3.2)", async () => {
+    const other = makeCredential({
+      id: '00000000-0000-7000-8000-0000000000c2',
+      login: 'sales@demo-company.ua',
     })
+    const { wrapper, fetchMock } = await openUser({
+      'GET /api/credentials': (url) =>
+        url.searchParams.get('client_id') ? page([other]) : page([makeCredential(), other]),
+      'GET /api/clients': () => page([makeClient({ id: '00000000-0000-7000-8000-0000000000d2' })]),
+      [`POST /api/users/${employee.id}/access`]: () =>
+        jsonResponse({ credentials_added: 1, clients_added: 0 }),
+    })
+    await wrapper.findAll('button').find((button) => button.text() === 'Додати доступ')!.trigger('click')
+    await flushPromises()
+
+    const tab = [...document.body.querySelectorAll<HTMLElement>('[role="tab"]')].find(
+      (el) => el.textContent?.trim() === 'Клієнти',
+    )!
+    tab.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }))
+    await vi.waitFor(() => expect(document.querySelector('.grant-access__client')).not.toBeNull())
+    expect(document.querySelector('.grant-access__client')!.textContent).toContain(client.phone!)
+    ;(document.querySelector('.grant-access__client') as HTMLButtonElement).click()
+    await vi.waitFor(() => expect(document.body.textContent).toContain('Надати доступ до всього клієнта'))
+
+    const submit = () =>
+      [...document.body.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')].find(
+        (button) => button.textContent?.trim() === 'Надати доступ',
+      )
+    // Nothing ticked yet: the footer button waits.
+    expect(submit()!.disabled).toBe(true)
+    const box = [...document.body.querySelectorAll<HTMLInputElement>('.grant-access__item input')][0]!
+    box.click()
+    await flushPromises()
+    dialogButton('Надати доступ (1)')!.click()
+    await flushPromises()
+    dialogButton('Надати доступ до всього клієнта')!.click()
+    await flushPromises()
+
+    const bodies = fetchMock.mock.calls
+      .filter(([, init]) => init?.method === 'POST')
+      .map(([, init]) => JSON.parse(String(init!.body)))
+    expect(bodies).toEqual([
+      { credential_ids: [other.id], client_ids: [] },
+      { credential_ids: [], client_ids: ['00000000-0000-7000-8000-0000000000d2'] },
+    ])
+  })
+
+  it('searches and filters the user\'s passwords and shows each password (ТЗ 8.2)', async () => {
+    const { wrapper } = await openUser()
+
+    expect(wrapper.find('.user-access__table').text()).toContain('••••')
+    await wrapper.find('.user-access__filters input').setValue('nothing-like-this')
+    await flushPromises()
+    expect(wrapper.find('.user-access__table').exists()).toBe(false)
+    expect(wrapper.text()).toContain('Нічого не знайдено')
+    await wrapper.findAll('button').find((b) => b.text() === 'Скинути фільтр')!.trigger('click')
+    expect(wrapper.find('.user-access__table').exists()).toBe(true)
   })
 
   it('suggests changing the password after the last path is revoked (US-16)', async () => {

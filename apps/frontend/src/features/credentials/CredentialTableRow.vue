@@ -1,5 +1,16 @@
 <script setup lang="ts">
-import { Copy, Eye, EyeOff, MessageSquareText, Pencil, RefreshCw, Trash2, Wand2 } from '@lucide/vue'
+import {
+  Copy,
+  Eye,
+  EyeOff,
+  MessageSquareText,
+  Pencil,
+  RefreshCw,
+  Trash2,
+  UserPlus,
+  Users,
+  Wand2,
+} from '@lucide/vue'
 import { computed, reactive, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { RouterLink } from 'vue-router'
@@ -24,15 +35,22 @@ import { sourcesApi } from '@/features/sources/api'
 /**
  * One account row: masked password with show/copy, and for admins inline edit with
  * confirmation. `showSource` adds a source column for lists that span sources;
- * `readonly` is the view of a user the password was granted to.
+ * `readonly` is the view of a user the password was granted to. With `userCount`
+ * (the source page) the row also shows who has access and offers to add someone.
  */
 const {
   credential,
   showSource = false,
   readonly = false,
-} = defineProps<{ credential: Credential; showSource?: boolean; readonly?: boolean }>()
+  userCount,
+} = defineProps<{
+  credential: Credential
+  showSource?: boolean
+  readonly?: boolean
+  userCount?: number
+}>()
 
-const emit = defineEmits<{ openComment: [credential: Credential] }>()
+const emit = defineEmits<{ openComment: [credential: Credential]; openAccess: [credential: Credential] }>()
 
 const { t } = useI18n()
 const toast = useToastStore()
@@ -272,6 +290,33 @@ const menuItems = computed<ActionMenuItem[]>(() => [
       <RelativeTime :value="credential.password_changed_at" />
     </td>
 
+    <td v-if="userCount !== undefined">
+      <div class="credential-table-row__access">
+        <button
+          type="button"
+          class="credential-table-row__people"
+          :title="t('credentials.access.open')"
+          :aria-label="t('credentials.access.count', { n: userCount }, userCount)"
+          @click="emit('openAccess', credential)"
+        >
+          <Users
+            :size="14"
+            aria-hidden="true"
+          />
+          {{ userCount }}
+        </button>
+        <BaseIconButton
+          :label="t('credentials.access.add')"
+          @click="emit('openAccess', credential)"
+        >
+          <UserPlus
+            :size="16"
+            aria-hidden="true"
+          />
+        </BaseIconButton>
+      </div>
+    </td>
+
     <td>
       <div class="credential-table-row__actions">
         <template v-if="editing">
@@ -366,6 +411,34 @@ const menuItems = computed<ActionMenuItem[]>(() => [
   color: var(--color-text);
   font-weight: 600;
   text-decoration: none;
+}
+
+.credential-table-row__access {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+/* "👥 2": opens the list of people with access. */
+.credential-table-row__people {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-width: 44px;
+  height: 28px;
+  padding: 0 var(--space-2);
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: var(--color-blue-bg);
+  color: var(--color-blue-text);
+  font: inherit;
+  font-size: var(--text-small);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.credential-table-row__people:hover {
+  filter: brightness(0.96);
 }
 
 .credential-table-row__login {

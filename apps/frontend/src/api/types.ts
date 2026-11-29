@@ -10,7 +10,10 @@ export type UserCreated = Schemas['UserCreated']
 export type UserRole = User['role']
 export type UserStatus = User['status']
 export type TemporaryPassword = Schemas['TemporaryPassword']
-export type UserPage = Schemas['Page_UserRead_']
+/** A users-list row: the user plus how many clients, sources and passwords they can see. */
+export type UserListItem = Schemas['UserListItem']
+export type UserPage = Schemas['Page_UserListItem_']
+export type UserRef = Schemas['UserRef']
 
 export type PasswordPolicy = Schemas['PasswordPolicy']
 
@@ -24,6 +27,10 @@ export type CredentialCreate = Schemas['CredentialCreate']
 export type CredentialUpdate = Schemas['CredentialUpdate']
 export type CredentialSecrets = Schemas['CredentialSecrets']
 export type CredentialPage = Schemas['Page_CredentialRead_']
+/** A source's password with how many people can see it. */
+export type SourceCredential = Schemas['SourceCredentialRead']
+export type SourceCredentialPage = Schemas['SourceCredentialPage']
+export type CredentialGrantee = Schemas['CredentialGrantee']
 export type SourceRef = Schemas['SourceRef']
 
 export type Client = Schemas['ClientRead']

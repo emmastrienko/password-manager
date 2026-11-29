@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ArrowLeft, Pencil, Trash2 } from '@lucide/vue'
+import { ArrowLeft, Pencil, Plus, Trash2 } from '@lucide/vue'
 import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { RouterLink, useRouter } from 'vue-router'
@@ -9,6 +9,8 @@ import BaseButton from '@/components/BaseButton.vue'
 import BaseConfirmDialog from '@/components/BaseConfirmDialog.vue'
 import BaseEmptyState from '@/components/BaseEmptyState.vue'
 import BasePager from '@/components/BasePager.vue'
+import BaseSearchInput from '@/components/BaseSearchInput.vue'
+import { useDebouncedModel } from '@/composables/useDebouncedModel'
 import { useErrorMessage } from '@/composables/useErrorMessage'
 import { useToastStore } from '@/composables/useToastStore'
 import ClientFormDialog from '@/features/clients/ClientFormDialog.vue'
@@ -18,6 +20,7 @@ import {
   useDeleteClient,
 } from '@/features/clients/queries'
 import CredentialCommentDialog from '@/features/credentials/CredentialCommentDialog.vue'
+import CredentialFormDialog from '@/features/credentials/CredentialFormDialog.vue'
 import CredentialTableRow from '@/features/credentials/CredentialTableRow.vue'
 import { useCredentialSearchQuery } from '@/features/credentials/queries'
 import { formatDateTime } from '@/utils/format'
@@ -33,14 +36,24 @@ const errorMessage = useErrorMessage()
 
 const { data: client, isPending, isError, error, refetch } = useClientQuery(() => clientId)
 
-// Passwords are added on their source's page and linked to the client there.
+// ТЗ 5.4: the client's passwords, searchable, with "Додати пароль" (source picked there).
 const offset = ref(0)
+const query = ref('')
+const search = useDebouncedModel(
+  () => query.value,
+  (value) => {
+    query.value = value
+    offset.value = 0
+  },
+)
 const credentials = useCredentialSearchQuery(() => ({
   client_id: clientId,
+  q: query.value.trim() || undefined,
   limit: PAGE_SIZE,
   offset: offset.value,
 }))
 const credentialItems = computed(() => credentials.data.value?.items ?? [])
+const addOpen = ref(false)
 
 const grantees = useClientGranteesQuery(() => clientId)
 
@@ -137,10 +150,27 @@ const commentOpen = computed({
       <h2 class="client-detail-page__section-title">
         {{ t('clients.detail.credentials') }}
       </h2>
+      <div class="client-detail-page__toolbar">
+        <BaseSearchInput
+          v-model="search"
+          :label="t('common.search')"
+          :placeholder="t('clients.detail.credentialSearch')"
+        />
+        <BaseButton
+          class="client-detail-page__add"
+          @click="addOpen = true"
+        >
+          <Plus
+            :size="16"
+            aria-hidden="true"
+          />
+          {{ t('credentials.add') }}
+        </BaseButton>
+      </div>
       <BaseEmptyState
         v-if="!credentials.isPending.value && !credentialItems.length"
-        :title="t('clients.detail.credentialsEmpty.title')"
-        :text="t('clients.detail.credentialsEmpty.text')"
+        :title="query.trim() ? t('common.nothingFound') : t('clients.detail.credentialsEmpty.title')"
+        :text="query.trim() ? undefined : t('clients.detail.credentialsEmpty.text')"
       />
       <template v-else>
         <div class="client-detail-page__table-card">
@@ -245,6 +275,11 @@ const commentOpen = computed({
       :client="client"
       @saved="toast.success(t('clients.edit.success'))"
     />
+    <CredentialFormDialog
+      v-model:open="addOpen"
+      :client-id="client.id"
+      @created="toast.success(t('credentials.toast.created'))"
+    />
     <BaseConfirmDialog
       v-model:open="deleteOpen"
       danger
@@ -265,6 +300,18 @@ const commentOpen = computed({
 </template>
 
 <style scoped>
+.client-detail-page__toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+  margin-bottom: var(--space-4);
+}
+
+.client-detail-page__add {
+  margin-left: auto;
+}
+
 .client-detail-page__back {
   display: inline-flex;
   align-items: center;

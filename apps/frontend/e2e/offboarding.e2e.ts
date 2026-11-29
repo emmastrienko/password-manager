@@ -76,8 +76,8 @@ test('offboarding an employee ends their access and walks the admin through new 
     expect(newPassword).toBeTruthy()
     await task.getByRole('button', { name: 'Підтвердити' }).click()
     // Confirmed after a few seconds, unless the admin presses "Скасувати" meanwhile.
-    await expect(row(adminPage, clientLogin)).toContainText('Змінено', { timeout: 10_000 })
-    await expect(adminPage.getByText('1 з 2 завершено').first()).toBeVisible()
+    await expect(adminPage.getByText('1 з 2 завершено').first()).toBeVisible({ timeout: 10_000 })
+    await expect(row(adminPage, clientLogin)).toContainText('Змінено')
 
     // Everyone with access now gets the new password.
     await adminPage.goto(`/sources/${source.id}`)

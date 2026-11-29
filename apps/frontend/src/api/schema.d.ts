@@ -276,7 +276,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Passwords of a source, without secrets (admin) */
+        /** Passwords of a source with who can see them, without secrets (admin) */
         get: operations["list_credentials_api_sources__source_id__credentials_get"];
         put?: never;
         /** Add a password to a source (admin) */
@@ -386,6 +386,23 @@ export interface paths {
         };
         /** Passwords granted to me, directly or through clients */
         get: operations["my_credentials_api_me_credentials_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/credentials/{credential_id}/access": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Who can see a password, and how (admin) */
+        get: operations["credential_access_api_credentials__credential_id__access_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -746,6 +763,8 @@ export interface components {
             phone: string | null;
             /** Credential Count */
             credential_count: number;
+            /** Source Count */
+            source_count: number;
             /**
              * Created At
              * Format: date-time
@@ -782,6 +801,21 @@ export interface components {
             comment?: string | null;
             /** Client Id */
             client_id?: string | null;
+        };
+        /**
+         * CredentialGrantee
+         * @description Someone who can see a password: directly, through its client, or both.
+         */
+        CredentialGrantee: {
+            user: components["schemas"]["UserRef"];
+            /**
+             * Granted At
+             * Format: date-time
+             */
+            granted_at: string;
+            /** Direct */
+            direct: boolean;
+            via_client: components["schemas"]["ClientRef"] | null;
         };
         /**
          * CredentialRead
@@ -958,10 +992,10 @@ export interface components {
             /** Offset */
             offset: number;
         };
-        /** Page[UserRead] */
-        Page_UserRead_: {
+        /** Page[UserListItem] */
+        Page_UserListItem_: {
             /** Items */
-            items: components["schemas"]["UserRead"][];
+            items: components["schemas"]["UserListItem"][];
             /** Total */
             total: number;
             /** Limit */
@@ -1117,6 +1151,63 @@ export interface components {
             url?: string | null;
             password_policy?: components["schemas"]["PasswordPolicy"] | null;
         };
+        /** SourceCredentialPage */
+        SourceCredentialPage: {
+            /** Items */
+            items: components["schemas"]["SourceCredentialRead"][];
+            /** Total */
+            total: number;
+            /** Limit */
+            limit: number;
+            /** Offset */
+            offset: number;
+            /** User Total */
+            user_total: number;
+            /** Users */
+            users: components["schemas"]["UserRef"][];
+        };
+        /** SourceCredentialRead */
+        SourceCredentialRead: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Source Id
+             * Format: uuid
+             */
+            source_id: string;
+            source: components["schemas"]["SourceRef"];
+            client: components["schemas"]["ClientRef"] | null;
+            /** Login */
+            login: string;
+            status: components["schemas"]["CredentialStatus"];
+            /** Version */
+            version: number;
+            /**
+             * Password Changed At
+             * Format: date-time
+             */
+            password_changed_at: string;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+            /**
+             * User Count
+             * @default 0
+             */
+            user_count: number;
+            /** Has Comment */
+            readonly has_comment: boolean;
+        };
         /** SourcePage */
         SourcePage: {
             /** Items */
@@ -1240,6 +1331,51 @@ export interface components {
             user: components["schemas"]["UserRead"];
             /** Temporary Password */
             temporary_password: string;
+        };
+        /**
+         * UserListItem
+         * @description A row of the users list, with what the person can see (set by the service).
+         */
+        UserListItem: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Login */
+            login: string;
+            /** Full Name */
+            full_name: string;
+            /** Phone */
+            phone: string | null;
+            role: components["schemas"]["UserRole"];
+            status: components["schemas"]["UserStatus"];
+            /** Must Change Password */
+            must_change_password: boolean;
+            /** Last Login At */
+            last_login_at: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Client Count
+             * @default 0
+             */
+            client_count: number;
+            /**
+             * Source Count
+             * @default 0
+             */
+            source_count: number;
+            /**
+             * Credential Count
+             * @default 0
+             */
+            credential_count: number;
+            /** Has Photo */
+            readonly has_photo: boolean;
         };
         /** UserRead */
         UserRead: {
@@ -1498,6 +1634,8 @@ export interface operations {
                 q?: string | null;
                 status?: components["schemas"]["UserStatus"] | null;
                 role?: components["schemas"]["UserRole"] | null;
+                client_id?: string | null;
+                source_id?: string | null;
                 limit?: number;
                 offset?: number;
             };
@@ -1513,7 +1651,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Page_UserRead_"];
+                    "application/json": components["schemas"]["Page_UserListItem_"];
                 };
             };
             /** @description Validation Error */
@@ -1783,6 +1921,7 @@ export interface operations {
         parameters: {
             query?: {
                 q?: string | null;
+                source_id?: string | null;
                 limit?: number;
                 offset?: number;
             };
@@ -2072,6 +2211,7 @@ export interface operations {
         parameters: {
             query?: {
                 q?: string | null;
+                user_id?: string | null;
                 limit?: number;
                 offset?: number;
             };
@@ -2089,7 +2229,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Page_CredentialRead_"];
+                    "application/json": components["schemas"]["SourceCredentialPage"];
                 };
             };
             /** @description Validation Error */
@@ -2481,6 +2621,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["MyCredentialPage"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    credential_access_api_credentials__credential_id__access_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                credential_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CredentialGrantee"][];
                 };
             };
             /** @description Validation Error */
