@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { RefreshCw } from '@lucide/vue'
-import { computed, ref } from 'vue'
+import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
 
@@ -22,11 +22,18 @@ const {
   id,
   name,
   icon = false,
+  bare = false,
+  count,
 } = defineProps<{
   kind: 'credential' | 'source' | 'user'
   id: string
   name: string
+  /** A compact icon button instead of a labelled one. */
   icon?: boolean
+  /** No button at all: the parent opens the dialog through `v-model:open` (e.g. from a menu). */
+  bare?: boolean
+  /** How many passwords will change, spelled out in the confirmation when known. */
+  count?: number
 }>()
 
 const { t } = useI18n()
@@ -41,7 +48,12 @@ const mutations = {
 }
 const mutation = computed(() => mutations[kind])
 
-const open = ref(false)
+const open = defineModel<boolean>('open', { default: false })
+
+const text = computed(() => {
+  const what = t(`rotation.start.${kind}.text`, { name })
+  return count === undefined ? what : `${t('rotation.start.tasks', { n: count }, count)} ${what}`
+})
 
 async function confirm(): Promise<void> {
   let job: RotationJobDetail
@@ -62,8 +74,9 @@ async function confirm(): Promise<void> {
 </script>
 
 <template>
+  <template v-if="bare" />
   <BaseIconButton
-    v-if="icon"
+    v-else-if="icon"
     :label="t(`rotation.start.${kind}.button`)"
     @click="open = true"
   >
@@ -87,7 +100,7 @@ async function confirm(): Promise<void> {
   <BaseConfirmDialog
     v-model:open="open"
     :title="t(`rotation.start.${kind}.title`)"
-    :text="t(`rotation.start.${kind}.text`, { name })"
+    :text="text"
     :confirm-label="t('rotation.start.confirm')"
     :pending="mutation.isPending.value"
     @confirm="confirm"

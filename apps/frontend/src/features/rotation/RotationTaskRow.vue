@@ -1,36 +1,44 @@
 <script setup lang="ts">
-import { Check, Copy, Eye, EyeOff, X } from '@lucide/vue'
-import { ref } from 'vue'
+import { Check, Copy, ExternalLink, Eye, EyeOff, Undo2 } from '@lucide/vue'
+import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { RouterLink } from 'vue-router'
 
 import type { RotationTask } from '@/api/types'
-import BaseBadge from '@/components/BaseBadge.vue'
+import BaseBadge, { type BadgeTone } from '@/components/BaseBadge.vue'
 import BaseButton from '@/components/BaseButton.vue'
-import BaseConfirmDialog from '@/components/BaseConfirmDialog.vue'
 import BaseDialog from '@/components/BaseDialog.vue'
 import BaseIconButton from '@/components/BaseIconButton.vue'
 import BaseTextField from '@/components/BaseTextField.vue'
+import RelativeTime from '@/components/RelativeTime.vue'
 import { useErrorMessage } from '@/composables/useErrorMessage'
+import { useNow } from '@/composables/useNow'
 import { useToastStore } from '@/composables/useToastStore'
 import { useRevealedSecret } from '@/features/credentials/useRevealedPassword'
 import SourceLogo from '@/features/sources/SourceLogo.vue'
 import { rotationApi } from '@/features/rotation/api'
-import { TASK_TONE } from '@/features/rotation/presentation'
 import { useCancelTask, useConfirmTask } from '@/features/rotation/queries'
-import { formatDateTime } from '@/utils/format'
+import { formatFullDateTime, formatRelative } from '@/utils/format'
 
 /**
- * One password change. While it is open, the admin shows the new password, sets it on
- * the site, then confirms (it becomes active) or cancels (the old one stays).
+ * One password change, on one line. While it is open the admin opens the site, shows
+ * or copies the new password, sets it there and confirms (with a few seconds to undo),
+ * or skips it with a reason for the audit log; the old password then stays active.
  */
-const { task } = defineProps<{ task: RotationTask }>()
+const { task, targetName } = defineProps<{
+  task: RotationTask
+  /** The person the job is about, named in the "viewed / copied" tooltip. */
+  targetName?: string
+}>()
 
-const { t } = useI18n()
+const { t, tm, rt } = useI18n()
 const toast = useToastStore()
 const errorMessage = useErrorMessage()
+const now = useNow()
 
 const secret = useRevealedSecret(() => rotationApi.revealPending(task.id))
+const isOpen = computed(() => task.status === 'manual_required')
+const siteUrl = computed(() => task.credential.source.url ?? null)
 
 async function guarded(action: () => Promise<unknown>, success?: string): Promise<boolean> {
   try {
@@ -43,74 +51,123 @@ async function guarded(action: () => Promise<unknown>, success?: string): Promis
   }
 }
 
-const confirmOpen = ref(false)
-const confirmTask = useConfirmTask()
-
-async function confirm(): Promise<void> {
-  if (await guarded(() => confirmTask.mutateAsync(task.id), t('rotation.toast.confirmed'))) {
-    confirmOpen.value = false
-    secret.hide()
+// ---- Status: said only when it adds something; open rows are already "needs manual change" ----
+const closedBadge = computed<{ tone: BadgeTone; label: string } | null>(() => {
+  if (task.status === 'cancelled') return { tone: 'neutral', label: t('rotation.taskStatus.cancelled') }
+  if (task.status === 'done') {
+    return task.completed_by
+      ? { tone: 'green', label: t('rotation.taskStatus.done') }
+      : { tone: 'green', label: t('rotation.taskStatus.doneAuto') }
   }
+  return null
+})
+
+const exposure = computed(() => {
+  const seen = task.exposure
+  if (!seen) return null
+  const when = formatRelative(seen.at, now.value) ?? ''
+  return {
+    label: t(`rotation.exposure.${seen.purpose}`, { when }),
+    hint: t('rotation.exposure.hint', {
+      name: targetName ?? '',
+      action: t(`rotation.exposure.${seen.purpose}Action`),
+      date: formatFullDateTime(seen.at),
+    }),
+  }
+})
+
+// ---- Confirm: takes effect after a few seconds, so a misclick costs nothing ----
+const CONFIRM_UNDO_MS = 5_000
+const confirmTask = useConfirmTask()
+const confirming = ref(false)
+let confirmTimer: ReturnType<typeof setTimeout> | undefined
+let confirmToast: number | undefined
+
+function confirm(): void {
+  confirming.value = true
+  secret.hide()
+  confirmTimer = setTimeout(() => void commitConfirm(), CONFIRM_UNDO_MS)
+  confirmToast = toast.success(t('rotation.toast.confirmedPending', { login: task.credential.login }), {
+    durationMs: CONFIRM_UNDO_MS,
+    action: { label: t('rotation.actions.undo'), run: undoConfirm },
+  })
 }
 
-const cancelOpen = ref(false)
-const cancelNote = ref('')
+function undoConfirm(): void {
+  clearTimeout(confirmTimer)
+  if (confirmToast !== undefined) toast.dismiss(confirmToast)
+  confirming.value = false
+}
+
+async function commitConfirm(): Promise<void> {
+  // Runs even if the page was left meanwhile; only "Скасувати" stops it.
+  if (!(await guarded(() => confirmTask.mutateAsync(task.id)))) confirming.value = false
+}
+
+// ---- Skip: the old password stays; the reason goes to the audit log ----
+const skipOpen = ref(false)
+const skipNote = ref('')
 const cancelTask = useCancelTask()
+const reasons = computed(() => (tm('rotation.cancel.reasons') as unknown[]).map((reason) => rt(reason as string)))
+const canSkip = computed(() => skipNote.value.trim().length > 0 && !cancelTask.isPending.value)
 
-function openCancel(): void {
-  cancelNote.value = ''
-  cancelOpen.value = true
+function openSkip(): void {
+  skipNote.value = ''
+  skipOpen.value = true
 }
 
-async function cancel(): Promise<void> {
-  const note = cancelNote.value.trim() || null
+async function skip(): Promise<void> {
+  const note = skipNote.value.trim()
+  if (!note) return
   if (await guarded(() => cancelTask.mutateAsync({ taskId: task.id, note }), t('rotation.toast.cancelled'))) {
-    cancelOpen.value = false
+    skipOpen.value = false
     secret.hide()
   }
 }
 </script>
 
 <template>
-  <tr class="rotation-task-row">
+  <tr :class="['rotation-task-row', { 'rotation-task-row--confirming': confirming }]">
     <td>
       <RouterLink
         :to="{ name: 'source-detail', params: { sourceId: task.credential.source.id } }"
         class="rotation-task-row__source"
       >
         <SourceLogo :source="task.credential.source" />
-        <span>
-          <span class="rotation-task-row__name">{{ task.credential.source.name }}</span>
+        <span class="rotation-task-row__names">
           <span class="rotation-task-row__login">{{ task.credential.login }}</span>
+          <span class="rotation-task-row__name">{{ task.credential.source.name }}</span>
         </span>
       </RouterLink>
     </td>
 
     <td>
-      <div class="rotation-task-row__badges">
-        <BaseBadge :tone="TASK_TONE[task.status]">
-          {{ t(`rotation.taskStatus.${task.status}`) }}
+      <div class="rotation-task-row__line">
+        <BaseBadge
+          v-if="closedBadge"
+          :tone="closedBadge.tone"
+        >
+          {{ closedBadge.label }}
         </BaseBadge>
         <BaseBadge
-          v-if="task.priority && task.status === 'manual_required'"
+          v-else-if="exposure"
           tone="purple"
-          :title="t('rotation.priorityHint')"
+          :title="exposure.hint"
         >
-          {{ t('rotation.priority') }}
+          {{ exposure.label }}
         </BaseBadge>
+        <span
+          v-if="task.note"
+          class="rotation-task-row__note"
+          :title="task.note"
+        >{{ task.note }}</span>
       </div>
-      <p
-        v-if="task.note"
-        class="rotation-task-row__note"
-      >
-        {{ task.note }}
-      </p>
     </td>
 
     <td>
       <div
-        v-if="task.status === 'manual_required'"
-        class="rotation-task-row__password"
+        v-if="isOpen && !confirming"
+        class="rotation-task-row__line"
       >
         <code
           class="rotation-task-row__secret"
@@ -140,72 +197,99 @@ async function cancel(): Promise<void> {
         </BaseIconButton>
       </div>
       <span
-        v-else
+        v-else-if="!isOpen && task.completed_at"
         class="rotation-task-row__muted"
       >
-        {{
-          task.completed_by
-            ? t('rotation.completedBy', {
-              name: task.completed_by.full_name,
-              date: formatDateTime(task.completed_at),
-            })
-            : t('rotation.completedByProvider', { date: formatDateTime(task.completed_at) })
-        }}
+        <template v-if="task.completed_by">{{ task.completed_by.full_name }} · </template>
+        <RelativeTime :value="task.completed_at" />
       </span>
     </td>
 
     <td>
       <div
-        v-if="task.status === 'manual_required'"
-        class="rotation-task-row__actions"
+        v-if="isOpen"
+        class="rotation-task-row__line rotation-task-row__actions"
       >
-        <BaseButton
-          variant="secondary"
-          @click="openCancel"
-        >
-          <X
-            :size="16"
-            aria-hidden="true"
-          />
-          {{ t('rotation.actions.cancel') }}
-        </BaseButton>
-        <BaseButton @click="confirmOpen = true">
-          <Check
-            :size="16"
-            aria-hidden="true"
-          />
-          {{ t('rotation.actions.confirm') }}
-        </BaseButton>
+        <template v-if="confirming">
+          <span class="rotation-task-row__muted">{{ t('rotation.confirming') }}</span>
+          <BaseButton
+            variant="ghost"
+            size="small"
+            @click="undoConfirm"
+          >
+            <Undo2
+              :size="14"
+              aria-hidden="true"
+            />
+            {{ t('rotation.actions.undo') }}
+          </BaseButton>
+        </template>
+        <template v-else>
+          <a
+            v-if="siteUrl"
+            :href="siteUrl"
+            target="_blank"
+            rel="noopener noreferrer"
+            class="rotation-task-row__site"
+          >
+            {{ t('rotation.actions.openSite') }}
+            <ExternalLink
+              :size="14"
+              aria-hidden="true"
+            />
+          </a>
+          <BaseButton
+            variant="ghost"
+            size="small"
+            @click="openSkip"
+          >
+            {{ t('rotation.actions.cancel') }}
+          </BaseButton>
+          <BaseButton
+            variant="outline"
+            size="small"
+            @click="confirm"
+          >
+            <Check
+              :size="14"
+              aria-hidden="true"
+            />
+            {{ t('rotation.actions.confirm') }}
+          </BaseButton>
+        </template>
       </div>
 
-      <BaseConfirmDialog
-        v-model:open="confirmOpen"
-        :title="t('rotation.confirm.title')"
-        :text="t('rotation.confirm.text', { login: task.credential.login, source: task.credential.source.name })"
-        :confirm-label="t('rotation.confirm.confirm')"
-        :pending="confirmTask.isPending.value"
-        @confirm="confirm"
-      />
       <BaseDialog
-        v-model:open="cancelOpen"
+        v-model:open="skipOpen"
         :title="t('rotation.cancel.title')"
         :description="t('rotation.cancel.text', { login: task.credential.login })"
       >
         <BaseTextField
-          v-model="cancelNote"
+          v-model="skipNote"
           :label="t('rotation.cancel.note')"
           :hint="t('rotation.cancel.noteHint')"
         />
+        <div class="rotation-task-row__reasons">
+          <button
+            v-for="reason in reasons"
+            :key="reason"
+            type="button"
+            :class="['rotation-task-row__reason', { 'rotation-task-row__reason--chosen': skipNote === reason }]"
+            @click="skipNote = reason"
+          >
+            {{ reason }}
+          </button>
+        </div>
         <template #footer>
           <BaseButton
             variant="secondary"
-            @click="cancelOpen = false"
+            @click="skipOpen = false"
           >
             {{ t('common.cancel') }}
           </BaseButton>
           <BaseButton
-            :disabled="cancelTask.isPending.value"
-            @click="cancel"
+            :disabled="!canSkip"
+            @click="skip"
           >
             {{ t('rotation.cancel.confirm') }}
           </BaseButton>
@@ -217,10 +301,16 @@ async function cancel(): Promise<void> {
 
 <style scoped>
 .rotation-task-row td {
-  height: var(--table-row-height);
+  height: 64px;
   padding: var(--space-2) var(--space-4);
   border-top: 1px solid var(--color-divider);
   vertical-align: middle;
+  white-space: nowrap;
+}
+
+.rotation-task-row--confirming td {
+  background: var(--color-green-bg);
+  transition: background-color var(--transition-fast);
 }
 
 .rotation-task-row__source {
@@ -231,22 +321,25 @@ async function cancel(): Promise<void> {
   text-decoration: none;
 }
 
+.rotation-task-row__names {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.3;
+}
+
+.rotation-task-row__login {
+  font-weight: 600;
+}
+
 .rotation-task-row__name {
-  display: block;
   font-size: var(--text-small);
   color: var(--color-text-muted);
 }
 
-.rotation-task-row__login {
-  display: block;
-  font-weight: 600;
-}
-
-.rotation-task-row__badges,
-.rotation-task-row__password,
-.rotation-task-row__actions {
+/* Badges, icons and buttons side by side: one line per row. */
+.rotation-task-row__line {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   align-items: center;
   gap: var(--space-2);
 }
@@ -259,17 +352,56 @@ async function cancel(): Promise<void> {
   min-width: 12ch;
   font-family: var(--font-mono);
   font-size: var(--text-password);
-  word-break: break-all;
 }
 
 .rotation-task-row__note {
-  margin: var(--space-1) 0 0;
+  max-width: 220px;
+  overflow: hidden;
   font-size: var(--text-small);
   color: var(--color-text-muted);
+  text-overflow: ellipsis;
 }
 
 .rotation-task-row__muted {
   font-size: var(--text-small);
   color: var(--color-text-muted);
+}
+
+.rotation-task-row__site {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  margin-right: var(--space-2);
+  color: var(--color-blue-text);
+  font-size: var(--text-small);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.rotation-task-row__site:hover {
+  text-decoration: underline;
+}
+
+.rotation-task-row__reasons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin-top: var(--space-3);
+}
+
+.rotation-task-row__reason {
+  padding: var(--space-1) var(--space-3);
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: var(--color-panel);
+  color: var(--color-text);
+  font: inherit;
+  font-size: var(--text-small);
+  cursor: pointer;
+}
+
+.rotation-task-row__reason--chosen {
+  background: var(--color-primary);
+  color: var(--color-primary-text);
 }
 </style>

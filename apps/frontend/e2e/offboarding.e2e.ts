@@ -56,8 +56,13 @@ test('offboarding an employee ends their access and walks the admin through new 
 
     // US-21: the job page shows each password and the progress.
     await expect(adminPage).toHaveURL(/\/rotation\/jobs\//)
-    await expect(adminPage.getByText('0 з 2').first()).toBeVisible()
-    await expect(row(adminPage, clientLogin)).toContainText('Потребує ручної зміни')
+    await expect(adminPage.getByText('0 з 2 завершено').first()).toBeVisible()
+    // The row says what the employee did with it, and links to the site to change it on.
+    await expect(row(adminPage, clientLogin)).toContainText('Переглянуто')
+    await expect(row(adminPage, clientLogin).getByRole('link', { name: /Відкрити сайт/ })).toHaveAttribute(
+      'href',
+      /^https:\/\/example\.com\/?$/,
+    )
 
     // The employee's session is over: the next request sends them to the login page.
     await employee.reload()
@@ -70,9 +75,9 @@ test('offboarding an employee ends their access and walks the admin through new 
     const newPassword = (await task.locator('code').textContent())?.trim()
     expect(newPassword).toBeTruthy()
     await task.getByRole('button', { name: 'Підтвердити' }).click()
-    await adminPage.getByRole('dialog').getByRole('button', { name: 'Так, підтвердити' }).click()
-    await expect(row(adminPage, clientLogin)).toContainText('Змінено')
-    await expect(adminPage.getByText('1 з 2').first()).toBeVisible()
+    // Confirmed after a few seconds, unless the admin presses "Скасувати" meanwhile.
+    await expect(row(adminPage, clientLogin)).toContainText('Змінено', { timeout: 10_000 })
+    await expect(adminPage.getByText('1 з 2 завершено').first()).toBeVisible()
 
     // Everyone with access now gets the new password.
     await adminPage.goto(`/sources/${source.id}`)

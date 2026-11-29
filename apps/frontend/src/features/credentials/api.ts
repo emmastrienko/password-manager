@@ -5,6 +5,7 @@ import type {
   CredentialPage,
   CredentialSecrets,
   CredentialUpdate,
+  RevealPurpose,
 } from '@/api/types'
 
 export type CredentialListParams = {
@@ -41,7 +42,7 @@ export const credentialsApi = {
 
   remove: (id: string) => request<void>(`/credentials/${id}`, { method: 'DELETE' }),
 
-  /** Decrypts the password and comment. Audited on the server; never cached here. */
-  reveal: (id: string) =>
-    request<CredentialSecrets>(`/credentials/${id}/reveal`, { method: 'POST' }),
+  /** Decrypts the password and comment. Audited on the server, with the purpose; never cached here. */
+  reveal: (id: string, purpose: RevealPurpose = 'view') =>
+    request<CredentialSecrets>(`/credentials/${id}/reveal?purpose=${purpose}`, { method: 'POST' }),
 }

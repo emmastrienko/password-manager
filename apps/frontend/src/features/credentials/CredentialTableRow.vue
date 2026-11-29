@@ -1,15 +1,17 @@
 <script setup lang="ts">
-import { Copy, Eye, EyeOff, MessageSquareText, Pencil, Trash2, Wand2 } from '@lucide/vue'
+import { Copy, Eye, EyeOff, MessageSquareText, Pencil, RefreshCw, Trash2, Wand2 } from '@lucide/vue'
 import { computed, reactive, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { RouterLink } from 'vue-router'
 
 import type { Credential } from '@/api/types'
+import BaseActionMenu, { type ActionMenuItem } from '@/components/BaseActionMenu.vue'
 import BaseBadge from '@/components/BaseBadge.vue'
 import BaseButton from '@/components/BaseButton.vue'
 import BaseComboboxSelect from '@/components/BaseComboboxSelect.vue'
 import BaseConfirmDialog from '@/components/BaseConfirmDialog.vue'
 import BaseIconButton from '@/components/BaseIconButton.vue'
+import RelativeTime from '@/components/RelativeTime.vue'
 import { useErrorMessage } from '@/composables/useErrorMessage'
 import { useToastStore } from '@/composables/useToastStore'
 import { useClientOptions } from '@/features/clients/queries'
@@ -18,7 +20,6 @@ import { useRevealedPassword } from '@/features/credentials/useRevealedPassword'
 import RotateAction from '@/features/rotation/RotateAction.vue'
 import SourceLogo from '@/features/sources/SourceLogo.vue'
 import { sourcesApi } from '@/features/sources/api'
-import { formatDateTime } from '@/utils/format'
 
 /**
  * One account row: masked password with show/copy, and for admins inline edit with
@@ -114,6 +115,27 @@ async function confirmDelete(): Promise<void> {
     deleteOpen.value = false
   }
 }
+
+// ---- Less frequent actions live in "⋯", so delete is never one slip away from edit ----
+const rotateOpen = ref(false)
+
+const menuItems = computed<ActionMenuItem[]>(() => [
+  ...(credential.status === 'rotation_pending'
+    ? []
+    : [
+        {
+          label: t('rotation.start.credential.button'),
+          icon: RefreshCw,
+          select: () => (rotateOpen.value = true),
+        },
+      ]),
+  {
+    label: t('credentials.actions.delete'),
+    icon: Trash2,
+    danger: true,
+    select: () => (deleteOpen.value = true),
+  },
+])
 </script>
 
 <template>
@@ -173,8 +195,10 @@ async function confirmDelete(): Promise<void> {
       <BaseBadge
         v-else-if="credential.client"
         tone="purple"
+        class="credential-table-row__client"
+        :title="credential.client.full_name"
       >
-        {{ credential.client.full_name }}
+        <span class="credential-table-row__client-name">{{ credential.client.full_name }}</span>
       </BaseBadge>
       <span
         v-else
@@ -245,7 +269,7 @@ async function confirmDelete(): Promise<void> {
     </td>
 
     <td class="credential-table-row__muted credential-table-row__nowrap">
-      {{ formatDateTime(credential.password_changed_at) }}
+      <RelativeTime :value="credential.password_changed_at" />
     </td>
 
     <td>
@@ -277,13 +301,6 @@ async function confirmDelete(): Promise<void> {
             />
           </BaseIconButton>
           <template v-if="!readonly">
-            <RotateAction
-              v-if="credential.status !== 'rotation_pending'"
-              :id="credential.id"
-              kind="credential"
-              :name="credential.login"
-              icon
-            />
             <BaseIconButton
               :label="t('credentials.actions.edit')"
               @click="startEdit"
@@ -293,20 +310,22 @@ async function confirmDelete(): Promise<void> {
                 aria-hidden="true"
               />
             </BaseIconButton>
-            <BaseIconButton
-              :label="t('credentials.actions.delete')"
-              @click="deleteOpen = true"
-            >
-              <Trash2
-                :size="16"
-                aria-hidden="true"
-              />
-            </BaseIconButton>
+            <BaseActionMenu
+              :label="t('credentials.actions.more')"
+              :items="menuItems"
+            />
           </template>
         </template>
       </div>
 
       <template v-if="!readonly">
+        <RotateAction
+          :id="credential.id"
+          v-model:open="rotateOpen"
+          kind="credential"
+          :name="credential.login"
+          bare
+        />
         <BaseConfirmDialog
           v-model:open="confirmOpen"
           :title="t('credentials.confirmSave.title')"
@@ -318,8 +337,8 @@ async function confirmDelete(): Promise<void> {
         <BaseConfirmDialog
           v-model:open="deleteOpen"
           danger
-          :title="t('credentials.confirmDelete.title')"
-          :text="t('credentials.confirmDelete.text', { login: credential.login })"
+          :title="t('credentials.confirmDelete.title', { login: credential.login })"
+          :text="t('credentials.confirmDelete.text', { login: credential.login, source: credential.source.name })"
           :confirm-label="t('credentials.confirmDelete.confirm')"
           :pending="deleteCredential.isPending.value"
           @confirm="confirmDelete"
@@ -355,6 +374,17 @@ async function confirmDelete(): Promise<void> {
 
 .credential-table-row__badge {
   margin-left: var(--space-2);
+}
+
+/* Long client names end in "…"; the full name is in the tooltip. */
+.credential-table-row__client {
+  max-width: 200px;
+}
+
+.credential-table-row__client-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .credential-table-row__password,

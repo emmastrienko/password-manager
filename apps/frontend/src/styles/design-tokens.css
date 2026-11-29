@@ -40,6 +40,7 @@
   --color-amber-text: #7c2d12;
   --color-danger: #b91c1c; /* destructive actions only */
   --color-danger-border: #f3b4b4;
+  --color-danger-bg: #fdecee; /* hover behind a destructive menu item */
 
   /* ---- Actions ---- */
   --color-primary: #111113;

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ArrowLeft, ExternalLink, ImagePlus, Pencil, Trash2 } from '@lucide/vue'
+import { ArrowLeft, Camera, ExternalLink, Pencil, Trash2, X } from '@lucide/vue'
 import { computed, ref, useTemplateRef } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { RouterLink, useRouter } from 'vue-router'
@@ -56,23 +56,62 @@ async function confirmDelete(): Promise<void> {
   }
 }
 
+// ---- Logo: the logo itself is the control; removal waits a few seconds for "Скасувати" ----
 const fileInput = useTemplateRef<HTMLInputElement>('fileInput')
+const LOGO_UNDO_MS = 5_000
+const logoRemoving = ref(false)
+let logoRemovalTimer: ReturnType<typeof setTimeout> | undefined
+
+/** The source as shown: a logo being removed already looks removed. */
+const shownSource = computed(() =>
+  source.value ? { ...source.value, has_logo: source.value.has_logo && !logoRemoving.value } : null,
+)
+
+function cancelLogoRemoval(): void {
+  clearTimeout(logoRemovalTimer)
+  logoRemovalTimer = undefined
+  logoRemoving.value = false
+}
+
+async function commitLogoRemoval(): Promise<void> {
+  logoRemovalTimer = undefined
+  // The request goes out even if the page was left meanwhile; only "Скасувати" stops it.
+  await run(() => deleteLogo.mutateAsync())
+  logoRemoving.value = false
+}
+
+function removeLogo(): void {
+  logoRemoving.value = true
+  logoRemovalTimer = setTimeout(() => void commitLogoRemoval(), LOGO_UNDO_MS)
+  toast.success(t('sources.logo.removed'), {
+    durationMs: LOGO_UNDO_MS,
+    action: { label: t('sources.logo.undo'), run: cancelLogoRemoval },
+  })
+}
 
 async function onLogoSelected(event: Event): Promise<void> {
   const input = event.target as HTMLInputElement
   const file = input.files?.[0]
   input.value = ''
-  if (file) await run(() => uploadLogo.mutateAsync(file), t('sources.toast.logoUpdated'))
+  if (!file) return
+  cancelLogoRemoval() // a new logo replaces the one waiting to be removed
+  await run(() => uploadLogo.mutateAsync(file), t('sources.toast.logoUpdated'))
 }
 
+// "20 символів · усі класи": short enough to stay on one line.
+const POLICY_CLASSES = ['lowercase', 'uppercase', 'digits', 'symbols'] as const
+
 const policySummary = computed(() => {
-  const policy = source.value?.password_policy
-  if (!policy) return t('sources.detail.defaultPolicy', { length: DEFAULT_POLICY.length })
-  const classes = (['lowercase', 'uppercase', 'digits', 'symbols'] as const)
-    .filter((key) => policy[key])
-    .map((key) => t(`sources.form.${key}`))
-  if (policy.exclude_ambiguous) classes.push(t('sources.form.excludeAmbiguous'))
-  return [t('sources.detail.policySummary', { length: policy.length }), ...classes].join(' · ')
+  const policy = source.value?.password_policy ?? DEFAULT_POLICY
+  const classes = POLICY_CLASSES.filter((key) => policy[key])
+  const parts = [
+    t('sources.detail.policyLength', { n: policy.length }, policy.length),
+    classes.length === POLICY_CLASSES.length
+      ? t('sources.detail.policyAll')
+      : classes.map((key) => t(`sources.policyShort.${key}`)).join(' '),
+  ]
+  if (policy.exclude_ambiguous) parts.push(t('sources.detail.policyNoAmbiguous'))
+  return parts.join(' · ')
 })
 </script>
 
@@ -108,58 +147,70 @@ const policySummary = computed(() => {
     </BaseButton>
   </BaseEmptyState>
 
-  <template v-else>
+  <template v-else-if="shownSource">
     <section class="source-detail-page__card source-detail-page__profile">
       <div class="source-detail-page__logo">
-        <SourceLogo
-          :source="source"
-          large
-        />
-        <div class="source-detail-page__logo-actions">
-          <input
-            ref="fileInput"
-            type="file"
-            accept="image/png,image/jpeg,image/webp"
-            class="visually-hidden"
-            tabindex="-1"
-            @change="onLogoSelected"
+        <button
+          type="button"
+          class="source-detail-page__logo-change"
+          :aria-label="t('sources.logo.changeLabel')"
+          :title="t('sources.logo.changeLabel')"
+          :aria-busy="uploadLogo.isPending.value"
+          :disabled="uploadLogo.isPending.value"
+          @click="fileInput?.click()"
+        >
+          <SourceLogo
+            :source="shownSource"
+            large
+          />
+          <span
+            :class="[
+              'source-detail-page__logo-overlay',
+              { 'source-detail-page__logo-overlay--busy': uploadLogo.isPending.value },
+            ]"
+            aria-hidden="true"
           >
-          <BaseButton
-            variant="secondary"
-            :disabled="uploadLogo.isPending.value"
-            @click="fileInput?.click()"
-          >
-            <ImagePlus
-              :size="16"
-              aria-hidden="true"
-            />
-            {{ t('sources.logo.upload') }}
-          </BaseButton>
-          <BaseButton
-            v-if="source.has_logo"
-            variant="secondary"
-            :disabled="deleteLogo.isPending.value"
-            @click="run(() => deleteLogo.mutateAsync(), t('sources.toast.logoRemoved'))"
-          >
-            {{ t('sources.logo.remove') }}
-          </BaseButton>
-          <span class="source-detail-page__hint">{{ t('sources.logo.hint') }}</span>
-        </div>
+            <Camera :size="20" />
+            {{ uploadLogo.isPending.value ? t('common.loading') : t('sources.logo.change') }}
+          </span>
+        </button>
+        <button
+          v-if="shownSource.has_logo"
+          type="button"
+          class="source-detail-page__logo-remove"
+          :aria-label="t('sources.logo.remove')"
+          :title="t('sources.logo.remove')"
+          @click="removeLogo"
+        >
+          <X
+            :size="14"
+            aria-hidden="true"
+          />
+        </button>
+        <input
+          ref="fileInput"
+          type="file"
+          accept="image/png,image/jpeg,image/webp"
+          class="visually-hidden"
+          tabindex="-1"
+          aria-hidden="true"
+          @change="onLogoSelected"
+        >
       </div>
 
       <div class="source-detail-page__info">
         <div class="source-detail-page__heading">
           <h1 class="source-detail-page__name">
-            {{ source.name }}
+            {{ shownSource.name }}
           </h1>
           <a
-            v-if="source.url"
-            :href="source.url"
+            v-if="shownSource.url"
+            :href="shownSource.url"
             target="_blank"
             rel="noopener noreferrer"
             class="source-detail-page__url"
           >
-            {{ displayHost(source.url) }}
+            {{ displayHost(shownSource.url) }}
             <ExternalLink
               :size="14"
               aria-hidden="true"
@@ -169,31 +220,33 @@ const policySummary = computed(() => {
         <dl class="source-detail-page__details">
           <div>
             <dt>{{ t('sources.columns.credentials') }}</dt>
-            <dd>{{ source.credential_count }}</dd>
+            <dd>{{ shownSource.credential_count }}</dd>
           </div>
           <div>
             <dt>{{ t('sources.detail.policy') }}</dt>
             <dd>{{ policySummary }}</dd>
           </div>
         </dl>
-        <div class="source-detail-page__actions">
-          <BaseButton
-            variant="secondary"
-            @click="editOpen = true"
-          >
-            <Pencil
-              :size="16"
-              aria-hidden="true"
-            />
-            {{ t('common.edit') }}
-          </BaseButton>
-          <RotateAction
-            v-if="source.credential_count"
-            :id="source.id"
-            kind="source"
-            :name="source.name"
+      </div>
+
+      <div class="source-detail-page__actions">
+        <BaseButton
+          variant="secondary"
+          @click="editOpen = true"
+        >
+          <Pencil
+            :size="16"
+            aria-hidden="true"
           />
-        </div>
+          {{ t('common.edit') }}
+        </BaseButton>
+        <RotateAction
+          v-if="shownSource.credential_count"
+          :id="shownSource.id"
+          kind="source"
+          :name="shownSource.name"
+          :count="shownSource.credential_count"
+        />
       </div>
     </section>
 
@@ -201,7 +254,7 @@ const policySummary = computed(() => {
       <h2 class="source-detail-page__section-title">
         {{ t('sources.detail.credentials') }}
       </h2>
-      <CredentialTable :source-id="source.id" />
+      <CredentialTable :source-id="shownSource.id" />
     </section>
 
     <section class="source-detail-page__card source-detail-page__danger">
@@ -210,7 +263,7 @@ const policySummary = computed(() => {
           {{ t('sources.dangerZone.title') }}
         </h2>
         <p class="source-detail-page__muted">
-          {{ t('sources.dangerZone.text', { count: source.credential_count }) }}
+          {{ t('sources.dangerZone.text', { count: shownSource.credential_count }) }}
         </p>
       </div>
       <BaseButton
@@ -227,7 +280,7 @@ const policySummary = computed(() => {
 
     <SourceFormDialog
       v-model:open="editOpen"
-      :source="source"
+      :source="shownSource"
       @saved="toast.success(t('sources.edit.success'))"
     />
     <BaseConfirmDialog
@@ -236,8 +289,8 @@ const policySummary = computed(() => {
       :title="t('sources.confirmDelete.title')"
       :text="t('sources.confirmDelete.text')"
       :confirm-label="t('sources.confirmDelete.confirm')"
-      :confirm-text="source.name"
-      :confirm-text-label="t('sources.confirmDelete.label')"
+      :confirm-text="shownSource.name"
+      :confirm-text-label="t('sources.confirmDelete.label', { name: shownSource.name })"
       :pending="deleteSource.isPending.value"
       @confirm="confirmDelete"
     />
@@ -266,35 +319,136 @@ const policySummary = computed(() => {
   border-radius: var(--radius-card);
 }
 
+/* logo | name, link, stats | actions */
 .source-detail-page__profile {
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: start;
   gap: var(--space-6);
 }
 
-.source-detail-page__logo,
-.source-detail-page__logo-actions {
+.source-detail-page__actions {
+  justify-content: flex-end;
+}
+
+/* ---- Logo as the control: hover shows "Змінити", the corner ✕ removes it ---- */
+.source-detail-page__logo {
+  position: relative;
+}
+
+.source-detail-page__logo-change {
+  position: relative;
+  display: block;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-card);
+  background: none;
+  cursor: pointer;
+}
+
+.source-detail-page__logo-change:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: var(--focus-ring-offset);
+}
+
+.source-detail-page__logo-change:disabled {
+  cursor: progress;
+}
+
+.source-detail-page__logo-overlay {
+  position: absolute;
+  inset: 0;
   display: flex;
   flex-direction: column;
-  align-items: flex-start;
-  gap: var(--space-2);
-}
-
-.source-detail-page__logo {
-  gap: var(--space-3);
-}
-
-.source-detail-page__hint {
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-1);
+  border-radius: var(--radius-card);
+  background: rgb(14 14 16 / 60%);
+  color: #fff;
   font-size: var(--text-small);
+  font-weight: 600;
+  opacity: 0;
+  transition: opacity var(--transition-fast);
+}
+
+.source-detail-page__logo-change:hover .source-detail-page__logo-overlay,
+.source-detail-page__logo-change:focus-visible .source-detail-page__logo-overlay,
+.source-detail-page__logo-overlay--busy {
+  opacity: 1;
+}
+
+.source-detail-page__logo-remove {
+  position: absolute;
+  top: -8px;
+  right: -8px;
+  display: inline-grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: var(--color-card);
+  box-shadow: var(--color-popover-shadow);
   color: var(--color-text-muted);
+  cursor: pointer;
+  opacity: 0;
+  transition:
+    opacity var(--transition-fast),
+    color var(--transition-fast);
+}
+
+.source-detail-page__logo:hover .source-detail-page__logo-remove,
+.source-detail-page__logo-remove:focus-visible {
+  opacity: 1;
+}
+
+.source-detail-page__logo-remove:hover {
+  color: var(--color-danger);
+}
+
+.source-detail-page__logo-remove:focus-visible {
+  outline: var(--focus-ring);
+}
+
+/* Touch screens have no hover: keep both controls in sight. */
+@media (hover: none) {
+  .source-detail-page__logo-remove {
+    opacity: 1;
+  }
+
+  .source-detail-page__logo-overlay {
+    inset: auto 0 0;
+    flex-direction: row;
+    padding: var(--space-1) 0;
+    border-radius: 0 0 var(--radius-card) var(--radius-card);
+    opacity: 1;
+  }
 }
 
 .source-detail-page__info {
   display: flex;
-  flex: 1;
   flex-direction: column;
   gap: var(--space-5);
-  min-width: 280px;
+  min-width: 0;
+}
+
+@media (max-width: 900px) {
+  .source-detail-page__profile {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+
+  .source-detail-page__actions {
+    grid-column: 1 / -1;
+    justify-content: flex-start;
+  }
+}
+
+@media (max-width: 560px) {
+  .source-detail-page__profile {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 .source-detail-page__heading {

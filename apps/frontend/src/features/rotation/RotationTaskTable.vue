@@ -4,7 +4,11 @@ import { useI18n } from 'vue-i18n'
 import type { RotationTask } from '@/api/types'
 import RotationTaskRow from '@/features/rotation/RotationTaskRow.vue'
 
-const { tasks } = defineProps<{ tasks: RotationTask[] }>()
+const { tasks, targetName } = defineProps<{
+  tasks: RotationTask[]
+  /** The person a job is about, for the "viewed / copied" hints. */
+  targetName?: string
+}>()
 
 const { t } = useI18n()
 </script>
@@ -33,6 +37,7 @@ const { t } = useI18n()
           v-for="task in tasks"
           :key="task.id"
           :task="task"
+          :target-name="targetName"
         />
       </tbody>
     </table>

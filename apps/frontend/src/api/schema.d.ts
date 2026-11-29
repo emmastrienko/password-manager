@@ -1015,6 +1015,12 @@ export interface components {
             /** Password */
             password: string;
         };
+        /**
+         * RevealPurpose
+         * @description Why a password was decrypted; kept in the audit log ("бачив" vs "скопіював").
+         * @enum {string}
+         */
+        RevealPurpose: "view" | "copy";
         /** RevokeResult */
         RevokeResult: {
             /** Still Accessible */
@@ -1096,6 +1102,7 @@ export interface components {
             completed_by: components["schemas"]["UserRef"] | null;
             /** Completed At */
             completed_at: string | null;
+            exposure?: components["schemas"]["TaskExposure"] | null;
         };
         /**
          * RotationTrigger
@@ -1157,6 +1164,8 @@ export interface components {
             id: string;
             /** Name */
             name: string;
+            /** Url */
+            url?: string | null;
             /** Has Logo */
             readonly has_logo: boolean;
         };
@@ -1172,6 +1181,18 @@ export interface components {
         TaskCancel: {
             /** Note */
             note?: string | null;
+        };
+        /**
+         * TaskExposure
+         * @description When the person the job is about last saw this password: "Скопіював 5 днів тому".
+         */
+        TaskExposure: {
+            purpose: components["schemas"]["RevealPurpose"];
+            /**
+             * At
+             * Format: date-time
+             */
+            at: string;
         };
         /** TaskPage */
         TaskPage: {
@@ -2216,7 +2237,9 @@ export interface operations {
     };
     reveal_api_credentials__credential_id__reveal_post: {
         parameters: {
-            query?: never;
+            query?: {
+                purpose?: components["schemas"]["RevealPurpose"];
+            };
             header?: never;
             path: {
                 credential_id: string;

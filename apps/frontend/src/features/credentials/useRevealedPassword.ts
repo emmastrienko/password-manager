@@ -1,6 +1,7 @@
 import { onBeforeUnmount, ref } from 'vue'
 
 import { useClipboard } from '@/composables/useClipboard'
+import type { RevealPurpose } from '@/api/types'
 import { credentialsApi } from '@/features/credentials/api'
 
 export const REVEAL_TIMEOUT_MS = 30_000
@@ -10,11 +11,13 @@ export const REVEAL_TIMEOUT_MS = 30_000
  * only while it is visible and is wiped after 30 s, on hide and on unmount.
  */
 export function useRevealedPassword(credentialId: () => string) {
-  return useRevealedSecret(async () => (await credentialsApi.reveal(credentialId())).password)
+  return useRevealedSecret(
+    async (purpose) => (await credentialsApi.reveal(credentialId(), purpose)).password,
+  )
 }
 
 /** The same show/copy/wipe behaviour for any secret, e.g. a pending new password. */
-export function useRevealedSecret(load: () => Promise<string>) {
+export function useRevealedSecret(load: (purpose: RevealPurpose) => Promise<string>) {
   const password = ref<string | null>(null)
   const pending = ref(false)
   const { copySecret } = useClipboard()
@@ -25,17 +28,17 @@ export function useRevealedSecret(load: () => Promise<string>) {
     password.value = null
   }
 
-  async function fetchPassword(): Promise<string> {
+  async function fetchPassword(purpose: RevealPurpose): Promise<string> {
     pending.value = true
     try {
-      return await load()
+      return await load(purpose)
     } finally {
       pending.value = false
     }
   }
 
   async function show(): Promise<void> {
-    password.value = await fetchPassword()
+    password.value = await fetchPassword('view')
     clearTimeout(timer)
     timer = setTimeout(hide, REVEAL_TIMEOUT_MS)
   }
@@ -45,9 +48,12 @@ export function useRevealedSecret(load: () => Promise<string>) {
     else hide()
   }
 
-  /** Copies without showing; the clipboard is cleared after 30 s as well. */
+  /**
+   * Copies without showing; the clipboard is cleared after 30 s as well. Always asks the
+   * server, even when the password is on screen, so the copy itself is in the audit log.
+   */
   async function copy(): Promise<void> {
-    await copySecret(password.value ?? (await fetchPassword()))
+    await copySecret(await fetchPassword('copy'))
   }
 
   onBeforeUnmount(hide)
