@@ -1,0 +1,94 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/backend
+    services:
+      postgres:
+        image: postgres:18-alpine
+        env:
+          POSTGRES_USER: pm
+          POSTGRES_PASSWORD: pm
+          POSTGRES_DB: pm_test
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U pm -d pm_test"
+          --health-interval 5s --health-timeout 3s --health-retries 10
+    env:
+      # The test suite recreates this database and runs the migrations itself.
+      TEST_DATABASE_URL: postgresql+asyncpg://pm:pm@localhost:5432/pm_test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: apps/backend/requirements/*.txt
+      - run: pip install -r requirements/dev.txt
+      - run: ruff check src tests alembic
+      - run: ruff format --check src tests alembic
+      - run: mypy
+      - run: pytest --cov --cov-report=term-missing
+
+  frontend:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: apps/frontend/package-lock.json
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run type-check
+      - run: npm test
+      - run: npm run build
+
+  e2e:
+    # The whole stack in Docker Compose, driven by a real browser (US-20 end to end).
+    needs: [backend, frontend]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Create .env with throwaway secrets
+        run: |
+          DB_PASSWORD=$(python3 -c "import secrets; print(secrets.token_urlsafe(24))")
+          sed \
+            -e "s|^POSTGRES_PASSWORD=.*|POSTGRES_PASSWORD=$DB_PASSWORD|" \
+            -e "s|^DATABASE_URL=.*|DATABASE_URL=postgresql+asyncpg://pm:$DB_PASSWORD@db:5432/pm|" \
+            -e "s|^JWT_SECRET=.*|JWT_SECRET=$(python3 -c 'import secrets; print(secrets.token_urlsafe(48))')|" \
+            -e "s|^ENCRYPTION_KEY=.*|ENCRYPTION_KEY=$(python3 -c 'import base64,secrets; print(base64.urlsafe_b64encode(secrets.token_bytes(32)).decode())')|" \
+            .env.example > .env
+      - run: docker compose up -d --build --wait api web
+      - run: docker compose exec -T api python -m src.cli seed
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: apps/frontend/package-lock.json
+      - run: npm ci
+        working-directory: apps/frontend
+      - run: npx playwright install --with-deps chromium
+        working-directory: apps/frontend
+      - run: npm run test:e2e
+        working-directory: apps/frontend
+      - if: failure()
+        run: docker compose logs --no-color
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report
+          path: apps/frontend/playwright-report/
+          retention-days: 7
