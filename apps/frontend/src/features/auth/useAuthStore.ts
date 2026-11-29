@@ -9,6 +9,14 @@ import { authApi } from '@/features/auth/api'
  * httpOnly cookie the browser sends to /api/auth, so a page reload restores the
  * session through `restore()`.
  */
+const REFRESH_LOCK = 'pm:auth-refresh'
+
+/** Runs `task` while holding a lock shared by all tabs, where the browser supports it. */
+async function acrossTabs<T>(name: string, task: () => Promise<T>): Promise<T> {
+  const locks = typeof navigator === 'undefined' ? undefined : navigator.locks
+  return locks ? await locks.request(name, task) : task()
+}
+
 export const useAuthStore = defineStore('auth', () => {
   const user = ref<User | null>(null)
   const accessToken = ref<string | null>(null)
@@ -37,10 +45,14 @@ export const useAuthStore = defineStore('auth', () => {
     apply(await authApi.login(login, password))
   }
 
-  /** Single-flight: parallel 401s share one refresh request. */
+  /**
+   * Single-flight: parallel 401s share one refresh request. Across tabs, refreshes take
+   * turns: each one replaces the session cookie, so two tabs refreshing at once (e.g. when
+   * a laptop wakes up) would send the same cookie and the second tab would be signed out.
+   * Waiting for the lock means it sends the cookie the first tab just received.
+   */
   function refresh(): Promise<boolean> {
-    pendingRefresh ??= authApi
-      .refresh()
+    pendingRefresh ??= acrossTabs(REFRESH_LOCK, () => authApi.refresh())
       .then((response) => {
         apply(response)
         return true

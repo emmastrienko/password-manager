@@ -1,5 +1,5 @@
 import { createPinia, setActivePinia } from 'pinia'
-import { beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { useAuthStore } from '@/features/auth/useAuthStore'
 import { jsonResponse, makeUser, mockApi } from '@/test/utils'
@@ -7,6 +7,36 @@ import { jsonResponse, makeUser, mockApi } from '@/test/utils'
 const session = (user = makeUser()) => ({ access_token: 'token', expires_in: 600, user })
 
 beforeEach(() => setActivePinia(createPinia()))
+afterEach(() => vi.unstubAllGlobals())
+
+/** Web Locks as browsers implement them: callbacks for one name run one after another. */
+function fakeLocks() {
+  const tails = new Map<string, Promise<unknown>>()
+  return {
+    request<T>(name: string, task: () => Promise<T>): Promise<T> {
+      const run = (tails.get(name) ?? Promise.resolve()).then(task)
+      tails.set(name, run.catch(() => undefined))
+      return run
+    },
+  }
+}
+
+/**
+ * A server that rotates the refresh cookie and rejects one that was already used, like
+ * the real one. The cookie a request carries is the one current when it was sent.
+ */
+function rotatingServer() {
+  let cookie = 1
+  return mockApi({
+    'POST /api/auth/refresh': async () => {
+      const sent = cookie
+      await new Promise((resolve) => setTimeout(resolve, 5))
+      if (sent !== cookie) return jsonResponse({ code: 'invalid_token' }, 401)
+      cookie += 1
+      return jsonResponse(session())
+    },
+  })
+}
 
 describe('useAuthStore', () => {
   it('keeps the access token in memory after login', async () => {
@@ -64,5 +94,29 @@ describe('useAuthStore', () => {
     await auth.login('new.user', 'temporary')
 
     expect(auth.mustChangePassword).toBe(true)
+  })
+
+  it('lets tabs take turns refreshing, so the second one is not signed out', async () => {
+    vi.stubGlobal('navigator', { ...navigator, locks: fakeLocks() })
+    rotatingServer()
+    const firstTab = useAuthStore()
+    setActivePinia(createPinia())
+    const secondTab = useAuthStore()
+
+    const results = await Promise.all([firstTab.refresh(), secondTab.refresh()])
+
+    expect(results).toEqual([true, true])
+  })
+
+  it('shows why the lock is needed: without it the second tab is signed out', async () => {
+    vi.stubGlobal('navigator', { ...navigator, locks: undefined })
+    rotatingServer()
+    const firstTab = useAuthStore()
+    setActivePinia(createPinia())
+    const secondTab = useAuthStore()
+
+    const results = await Promise.all([firstTab.refresh(), secondTab.refresh()])
+
+    expect(results).toEqual([true, false])
   })
 })
