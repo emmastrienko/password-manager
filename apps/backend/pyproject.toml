@@ -1,0 +1,62 @@
+[project]
+name = "password-manager-api"
+version = "0.1.0"
+requires-python = ">=3.12"
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = [
+    "E", "W", "F",   # pycodestyle, pyflakes
+    "I",             # isort
+    "B",             # bugbear
+    "UP",            # pyupgrade
+    "N",             # pep8-naming
+    "S",             # bandit (security)
+    "ASYNC",         # async pitfalls
+    "SIM", "RET", "PTH", "TID",
+]
+ignore = [
+    "B008",   # FastAPI Depends() in defaults is idiomatic
+    "N818",   # domain errors read better without the suffix: NotFound, Conflict
+    "S105",   # names like PASSWORD_CHANGED / token_type are domain vocabulary, not secrets
+]
+
+[tool.ruff.lint.isort]
+known-first-party = ["src"]
+known-third-party = ["alembic"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S101", "S105", "S106"]
+"alembic/**" = ["N999"]
+
+[tool.ruff.lint.flake8-tidy-imports]
+ban-relative-imports = "all"
+
+[tool.mypy]
+python_version = "3.12"
+strict = true
+plugins = ["pydantic.mypy"]
+files = ["src"]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "session"
+asyncio_default_test_loop_scope = "session"
+testpaths = ["tests"]
+addopts = "-ra --strict-markers"
+
+[tool.coverage.run]
+source = ["src"]
+branch = true
+# SQLAlchemy's asyncio layer runs ORM code in greenlets.
+concurrency = ["greenlet", "thread"]
+omit = ["src/cli.py"]
+
+[tool.coverage.report]
+fail_under = 85
+skip_empty = true
+show_missing = true
