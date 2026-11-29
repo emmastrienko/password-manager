@@ -6,7 +6,14 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from src.config import settings
 from src.constants import Environment
 from src.seed import service
-from src.seed.data import DEMO_CLIENTS, DEMO_GRANTS, DEMO_PASSWORD, DEMO_SOURCES, DEMO_USERS
+from src.seed.data import (
+    ASSETS_DIR,
+    DEMO_CLIENTS,
+    DEMO_GRANTS,
+    DEMO_PASSWORD,
+    DEMO_SOURCES,
+    DEMO_USERS,
+)
 from src.seed.exceptions import SeedNotAllowed
 from src.sources.models import Source
 from src.users.constants import UserRole, UserStatus
@@ -90,3 +97,24 @@ async def test_creates_clients_and_grants_once(session: AsyncSession) -> None:
     again = await service.seed_demo_data(session)
     assert again.clients_created == []
     assert again.grants_added == 0
+
+
+async def test_adds_logos_and_photos_once(session: AsyncSession) -> None:
+    report = await service.seed_demo_data(session)
+
+    logos = [source.logo for source in DEMO_SOURCES if source.logo]
+    photos = [
+        user.login for user in DEMO_USERS if (ASSETS_DIR / "photos" / f"{user.login}.jpg").is_file()
+    ]
+    assert logos and photos
+    assert report.images_added == len(logos) + len(photos)
+    facebook = await session.scalar(select(Source).where(Source.name == "Facebook"))
+    hosting = await session.scalar(select(Source).where(Source.name == "Хостинг"))
+    assert facebook is not None and facebook.logo_path is not None
+    assert hosting is not None and hosting.logo_path is None  # shows its first letter
+    users = await _demo_users(session)
+    assert users["demo.admin"].photo_path is not None
+    assert users["taras.lysenko"].photo_path is None  # shows initials
+
+    again = await service.seed_demo_data(session)
+    assert again.images_added == 0

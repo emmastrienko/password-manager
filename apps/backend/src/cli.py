@@ -55,6 +55,7 @@ async def _seed() -> None:
     print(  # noqa: T201
         f"Created {len(report.clients_created)} demo clients, added {report.grants_added} grants"
     )
+    print(f"Added {report.images_added} logos and photos")  # noqa: T201
     print(f"Password for every demo account: {DEMO_PASSWORD}")  # noqa: T201
 
 

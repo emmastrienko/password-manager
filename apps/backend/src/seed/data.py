@@ -1,11 +1,16 @@
 """Demo records for local development and manual testing. Not used in production."""
 
 from dataclasses import dataclass
+from pathlib import Path
 
 from src.users.constants import UserRole, UserStatus
 
 # Shared by every demo account so testers can sign in as anyone.
 DEMO_PASSWORD = "demo-password-2026"
+
+# Logos and photos for the demo records; where each file comes from is in assets/README.md.
+# A user's photo is `photos/<login>.jpg`; users without one show their initials.
+ASSETS_DIR = Path(__file__).parent / "assets"
 
 
 @dataclass(frozen=True, slots=True)
@@ -47,6 +52,7 @@ class DemoSource:
     url: str
     credentials: tuple[DemoCredential, ...]
     password_policy: dict[str, object] | None = None
+    logo: str | None = None  # file in assets/logos/; without one the first letter is shown
 
 
 DEMO_SOURCES: tuple[DemoSource, ...] = (
@@ -60,6 +66,7 @@ DEMO_SOURCES: tuple[DemoSource, ...] = (
             DemoCredential("sales@demo-company.ua"),
             DemoCredential("support@demo-company.ua"),
         ),
+        logo="google-workspace.png",
     ),
     DemoSource(
         "Facebook",
@@ -70,17 +77,20 @@ DEMO_SOURCES: tuple[DemoSource, ...] = (
             ),
             DemoCredential("ads@demo-company.ua"),
         ),
+        logo="facebook.png",
     ),
     DemoSource(
         "Instagram",
         "https://instagram.com",
         (DemoCredential("demo.company.ua"),),
         password_policy={"length": 16, "symbols": False},
+        logo="instagram.png",
     ),
     DemoSource(
         "LinkedIn",
         "https://linkedin.com",
         (DemoCredential("hr@demo-company.ua"),),
+        logo="linkedin.png",
     ),
     DemoSource(
         "Нова пошта Бізнес",
@@ -93,6 +103,7 @@ DEMO_SOURCES: tuple[DemoSource, ...] = (
             DemoCredential("warehouse@demo-company.ua"),
         ),
         password_policy={"length": 14, "symbols": False, "exclude_ambiguous": True},
+        logo="nova-poshta.png",
     ),
     DemoSource(
         "Хостинг",

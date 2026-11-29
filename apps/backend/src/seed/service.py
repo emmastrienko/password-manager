@@ -19,6 +19,7 @@ from src.credentials.schemas import CredentialCreate
 from src.passwords.generator import generate_password
 from src.passwords.schemas import PasswordPolicy
 from src.seed.data import (
+    ASSETS_DIR,
     DEMO_CLIENTS,
     DEMO_GRANTS,
     DEMO_PASSWORD,
@@ -31,6 +32,7 @@ from src.seed.exceptions import SeedNotAllowed
 from src.sources import service as sources_service
 from src.sources.models import Source
 from src.sources.schemas import SourceCreate
+from src.users import service as users_service
 from src.users.constants import UserRole, UserStatus
 from src.users.models import AppUser
 from src.utils import utcnow
@@ -44,6 +46,7 @@ class SeedReport:
     credentials_created: int = 0
     clients_created: list[str] = field(default_factory=list)
     grants_added: int = 0
+    images_added: int = 0
 
 
 async def seed_demo_data(session: AsyncSession) -> SeedReport:
@@ -91,6 +94,7 @@ async def seed_demo_data(session: AsyncSession) -> SeedReport:
         await _seed_sources(session, report, actor)
         await _seed_clients(session, report, actor)
         await _seed_grants(session, report, actor)
+        await _seed_images(session, report, actor)
     return report
 
 
@@ -184,3 +188,39 @@ async def _credentials(session: AsyncSession, keys: tuple[CredentialKey, ...]) -
         if credential is not None:
             found.append(credential)
     return found
+
+
+async def _seed_images(session: AsyncSession, report: SeedReport, actor: AppUser) -> None:
+    """Logos and photos, through the real services. Only fills in what is missing, so a
+    picture someone changed by hand is kept, and earlier seeded databases get them too."""
+    logos = {demo.name: demo.logo for demo in DEMO_SOURCES if demo.logo}
+    sources = await session.scalars(
+        select(Source).where(
+            Source.name.in_(logos), Source.logo_path.is_(None), Source.deleted_at.is_(None)
+        )
+    )
+    for source in sources.all():
+        data = await _asset(f"logos/{logos[source.name]}")
+        if data is not None:
+            await sources_service.set_logo(session, source, data, actor, None)
+            report.images_added += 1
+
+    users = await session.scalars(
+        select(AppUser).where(
+            AppUser.login.in_([demo.login for demo in DEMO_USERS]),
+            AppUser.photo_path.is_(None),
+            AppUser.deleted_at.is_(None),
+        )
+    )
+    for user in users.all():
+        data = await _asset(f"photos/{user.login}.jpg")
+        if data is not None:
+            await users_service.set_photo(session, user, data, actor)
+            report.images_added += 1
+
+
+async def _asset(relative_path: str) -> bytes | None:
+    path = ASSETS_DIR / relative_path
+    if not path.is_file():
+        return None
+    return await run_in_threadpool(path.read_bytes)
