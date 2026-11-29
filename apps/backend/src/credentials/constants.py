@@ -7,6 +7,13 @@ class CredentialStatus(StrEnum):
     ROTATION_PENDING = "rotation_pending"
 
 
+class RevealPurpose(StrEnum):
+    """Why a password was decrypted; kept in the audit log ("бачив" vs "скопіював")."""
+
+    VIEW = "view"
+    COPY = "copy"
+
+
 class SecretState(StrEnum):
     PENDING = "pending"  # generated, not yet confirmed on the site
     ACTIVE = "active"  # the password that works today

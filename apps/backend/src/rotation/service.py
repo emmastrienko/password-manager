@@ -17,8 +17,9 @@ from sqlalchemy.sql._typing import _ColumnExpressionOrStrLabelArgument
 from src.access.queries import accessible_credential_ids
 from src.audit import service as audit_service
 from src.audit.constants import AuditAction, AuditEntity
+from src.audit.models import AuditLog
 from src.credentials import service as credentials_service
-from src.credentials.constants import CredentialStatus, SecretState
+from src.credentials.constants import CredentialStatus, RevealPurpose, SecretState
 from src.credentials.models import Credential, CredentialSecret
 from src.pagination import PaginationParams
 from src.passwords.generator import generate_password
@@ -39,6 +40,8 @@ from src.rotation.schemas import (
     JobProgress,
     RotationJobDetail,
     RotationJobRead,
+    RotationTaskRead,
+    TaskExposure,
     TaskFilters,
 )
 from src.sources.models import Source
@@ -86,13 +89,16 @@ async def job_detail(session: AsyncSession, job: RotationJob) -> RotationJobDeta
     ).all()
     progress = await _progress(session, [job.id])
     return RotationJobDetail.model_validate(
-        {**_job_read(job, progress.get(job.id)).model_dump(), "tasks": job_tasks}
+        {
+            **_job_read(job, progress.get(job.id)).model_dump(),
+            "tasks": await _task_reads(session, job_tasks),
+        }
     )
 
 
 async def list_tasks(
     session: AsyncSession, filters: TaskFilters, page: PaginationParams
-) -> tuple[Sequence[RotationTask], int, int]:
+) -> tuple[list[RotationTaskRead], int, int]:
     """The manual queue by default: priority tasks first, then the oldest."""
     query = select(RotationTask).join(RotationTask.credential).join(Credential.source)
     if filters.status:
@@ -104,7 +110,64 @@ async def list_tasks(
     items = await session.scalars(
         query.order_by(*_queue_order()).limit(page.limit).offset(page.offset)
     )
-    return items.unique().all(), total, await open_task_count(session)
+    return (
+        await _task_reads(session, items.unique().all()),
+        total,
+        await open_task_count(session),
+    )
+
+
+async def _task_reads(
+    session: AsyncSession, task_list: Sequence[RotationTask]
+) -> list[RotationTaskRead]:
+    exposures = await _exposures(session, task_list)
+    return [
+        RotationTaskRead.model_validate(task).model_copy(
+            update={"exposure": exposures.get(task.id)}
+        )
+        for task in task_list
+    ]
+
+
+async def _exposures(
+    session: AsyncSession, task_list: Sequence[RotationTask]
+) -> dict[uuid.UUID, TaskExposure]:
+    """For jobs about a person: the last time that person opened or copied each password."""
+    if not task_list:
+        return {}
+    job_targets = await session.execute(
+        select(RotationJob.id, RotationJob.target_user_id).where(
+            RotationJob.id.in_({task.job_id for task in task_list}),
+            RotationJob.target_user_id.is_not(None),
+        )
+    )
+    targets = {job_id: user_id for job_id, user_id in job_targets.tuples() if user_id is not None}
+    wanted = {
+        (targets[task.job_id], task.credential_id) for task in task_list if task.job_id in targets
+    }
+    if not wanted:
+        return {}
+    rows = await session.execute(
+        select(AuditLog.actor_id, AuditLog.entity_id, AuditLog.meta, AuditLog.created_at)
+        .where(
+            AuditLog.action == AuditAction.CREDENTIAL_REVEALED,
+            AuditLog.actor_id.in_({user_id for user_id, _ in wanted}),
+            AuditLog.entity_id.in_({credential_id for _, credential_id in wanted}),
+        )
+        .order_by(AuditLog.created_at.desc(), AuditLog.id.desc())  # same-moment reveals: last wins
+    )
+    latest: dict[tuple[uuid.UUID, uuid.UUID], TaskExposure] = {}
+    for actor_id, entity_id, meta, created_at in rows.tuples():
+        key = (actor_id, entity_id)
+        if key in wanted and key not in latest:
+            # Reveals logged before the purpose was recorded count as views.
+            purpose = RevealPurpose(meta.get("purpose", RevealPurpose.VIEW))
+            latest[key] = TaskExposure(purpose=purpose, at=created_at)
+    return {
+        task.id: latest[(targets[task.job_id], task.credential_id)]
+        for task in task_list
+        if task.job_id in targets and (targets[task.job_id], task.credential_id) in latest
+    }
 
 
 async def open_task_count(session: AsyncSession) -> int:

@@ -20,6 +20,7 @@ class SourceRef(CustomModel):
 
     id: uuid.UUID
     name: str
+    url: str | None = None  # e.g. "Відкрити сайт" next to a password that must be changed there
     logo_path: str | None = Field(default=None, exclude=True)
 
     @computed_field  # type: ignore[prop-decorator]

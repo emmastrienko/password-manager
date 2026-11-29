@@ -15,6 +15,7 @@ from src.clients.models import Client
 from src.credentials.comments import sanitize_comment
 from src.credentials.constants import (
     CredentialStatus,
+    RevealPurpose,
     SecretState,
     comment_context,
     password_context,
@@ -185,9 +186,13 @@ async def delete_credential(
 
 
 async def reveal(
-    session: AsyncSession, credential: Credential, actor: AppUser, ip: str | None
+    session: AsyncSession,
+    credential: Credential,
+    actor: AppUser,
+    ip: str | None,
+    purpose: RevealPurpose = RevealPurpose.VIEW,
 ) -> CredentialSecrets:
-    """Decrypt the current password and the comment. Every call is audited."""
+    """Decrypt the current password and the comment. Every call is audited, with why."""
     secret = await session.scalar(
         select(CredentialSecret).where(
             CredentialSecret.credential_id == credential.id,
@@ -204,7 +209,7 @@ async def reveal(
             else None
         ),
     )
-    _audit(session, AuditAction.CREDENTIAL_REVEALED, credential, actor, ip)
+    _audit(session, AuditAction.CREDENTIAL_REVEALED, credential, actor, ip, {"purpose": purpose})
     await session.commit()
     return secrets
 

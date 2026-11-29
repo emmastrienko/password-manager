@@ -4,6 +4,7 @@ from typing import Annotated
 
 from pydantic import StringConstraints
 
+from src.credentials.constants import RevealPurpose
 from src.credentials.schemas import CredentialRead
 from src.pagination import Page
 from src.rotation.constants import JobStatus, RotationTrigger, TaskStatus
@@ -32,6 +33,13 @@ class RotationJobRead(CustomModel):
     progress: JobProgress
 
 
+class TaskExposure(CustomModel):
+    """When the person the job is about last saw this password: "Скопіював 5 днів тому"."""
+
+    purpose: RevealPurpose
+    at: datetime
+
+
 class RotationTaskRead(CustomModel):
     id: uuid.UUID
     job_id: uuid.UUID
@@ -43,6 +51,8 @@ class RotationTaskRead(CustomModel):
     created_at: datetime
     completed_by: UserRef | None
     completed_at: datetime | None
+    # Only for jobs about a person (offboarding, their passwords): their last reveal.
+    exposure: TaskExposure | None = None
 
 
 class RotationJobDetail(RotationJobRead):

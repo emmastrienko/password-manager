@@ -9,6 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.auth.dependencies import get_active_user, require_admin
 from src.credentials import service
+from src.credentials.constants import RevealPurpose
 from src.credentials.dependencies import (
     etag,
     expected_version,
@@ -138,9 +139,10 @@ async def delete_credential(
     summary="Decrypt the password and comment; audited (admin or granted user)",
 )
 async def reveal(
+    purpose: RevealPurpose = RevealPurpose.VIEW,
     credential: Credential = Depends(readable_credential),
     user: AppUser = Depends(get_active_user),
     db: AsyncSession = Depends(get_session),
     ip: str | None = Depends(client_ip),
 ) -> CredentialSecrets:
-    return await service.reveal(db, credential, user, ip)
+    return await service.reveal(db, credential, user, ip, purpose)
