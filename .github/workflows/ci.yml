@@ -5,9 +5,11 @@ on:
     branches: [main]
   pull_request:
 
+# Runners are pinned: `ubuntu-latest` moves to new releases before Playwright ships
+# browsers for them, which breaks the e2e job.
 jobs:
   backend:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     defaults:
       run:
         working-directory: apps/backend
@@ -39,7 +41,7 @@ jobs:
       - run: pytest --cov --cov-report=term-missing
 
   frontend:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     defaults:
       run:
         working-directory: apps/frontend
@@ -59,7 +61,7 @@ jobs:
   e2e:
     # The whole stack in Docker Compose, driven by a real browser (US-20 end to end).
     needs: [backend, frontend]
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
       - name: Create .env with throwaway secrets
