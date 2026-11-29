@@ -1,0 +1,12 @@
+# Text files use LF everywhere, also on Windows checkouts: the same files run inside
+# Linux containers (shell, Python, nginx config), where CRLF line endings break them.
+* text=auto eol=lf
+
+# Binary assets: never touch their bytes.
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.webp binary
+*.ico binary
+*.woff binary
+*.woff2 binary
